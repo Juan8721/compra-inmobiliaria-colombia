@@ -1,0 +1,49 @@
+{
+  "nombre_propiedad": "Casa Campestre Sol del Río - Unidad 7C (Caso Sintético)",
+  "modalidad": "leasing",
+  "es_propiedad_horizontal": true,
+  "resultado": "Desistimiento mutuo sin firma de promesa ni giro de precio",
+  "compra_realizada": false,
+  "promesa_firmada": false,
+  "precio_total_negociado_cop": 612500000,
+  "desembolsos_precio_realizados_cop": 0,
+  "capital_exposicion_evitada_cop": 491598590,
+  "costos_proceso": [
+    {
+      "fecha": "2026-12-16",
+      "concepto": "Anticipo 50 % estudio de títulos y proyección de promesa",
+      "beneficiario": "Asesoría jurídica inmobiliaria",
+      "monto_cop": 437500,
+      "soporte": "Comprobante transferencia 01"
+    },
+    {
+      "fecha": "2026-12-25",
+      "concepto": "Saldo final reducido de honorarios jurídicos por cierre anticipado",
+      "beneficiario": "Asesoría jurídica inmobiliaria",
+      "monto_cop": 200000,
+      "soporte": "Comprobante transferencia 02"
+    }
+  ],
+  "cronologia": [
+    {"fecha": "2026-12-06 a 12-14", "evento": "Visita comparativa y recolección de CTL, escritura, prediales y certificado inicial de saldo."},
+    {"fecha": "2026-12-18 a 12-19", "evento": "Recepción de estudio de títulos favorable condicionado a aval del banco titular y primer borrador de promesa."},
+    {"fecha": "2026-12-22", "evento": "Acuerdo preliminar con abono intermedio de $80.000.000 vinculado a entrega material y envío de V2."},
+    {"fecha": "2026-12-23", "evento": "Contrapropuesta del vendedor posterga entrega a escritura manteniendo $80.000.000 de anticipo (80,26 % expuesto) y administración proporcional. Contrapropuesta compradora traslada los $80.000.000 a escritura ($200.901.410). Desistimiento cordial."}
+  ],
+  "riesgos_evitados": [
+    "Evitada exposición de $491.598.590 (80,26 % del negocio) sin entrega material, sin aceptación bancaria escrita para ambos compradores y sin garantía líquida de restitución.",
+    "Evitada asunción de cuotas de administración durante meses de tenencia del vendedor.",
+    "Evitada compra como cuerpo cierto sin haber conciliado brecha entre 151 m² anunciados, 121 m² escriturados y 110 m² discriminados por piso."
+  ],
+  "oportunidades_mejora_proceso": [
+    "Acordar una Hoja de Términos Comerciales escrita de una página antes de encargar el borrador de la promesa.",
+    "Aclarar desde la primera conversación qué entiende cada parte por 'pago de contado' cuando existe un leasing habitacional."
+  ],
+  "particularidades_propiedad": [
+    "Dos facturas trimestrales de predial figuraban aún a nombre de propietarios de 2019 con código catastral distinto al del folio.",
+    "Reglamento matriz restringía excavaciones en patio posterior, requiriendo verificar permisos de piscina."
+  ],
+  "propuestas_actualizacion_skill": [
+    "Mantener como puerta obligatoria en Etapa 02 la confirmación escrita de la relación simétrica entre abonos intermedios, entrega material y corte de gastos antes de redactar promesa."
+  ]
+}

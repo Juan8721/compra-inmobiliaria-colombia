@@ -1,0 +1,103 @@
+{
+  "acuerdos_confirmados": {
+    "precio_inmueble_cop": 600000000,
+    "precio_muebles_cop": 12500000,
+    "pago_intermedio_cop": 80000000,
+    "hito_entrega_material": "Al pagar los $80.000.000 con el paz y salvo del leasing",
+    "quien_asume_gastos_antes_entrega": "Vendedor"
+  },
+  "propuesta_anterior": {
+    "modalidad": "leasing",
+    "precio_inmueble_cop": 600000000,
+    "precio_muebles_cop": 12500000,
+    "precio_total_cop": 612500000,
+    "hito_primer_pago": "Hasta 5 días hábiles tras firma, previa aceptación escrita del banco",
+    "pago_intermedio_cop": 80000000,
+    "hito_pago_intermedio": "Contra paz y salvo del leasing y entrega material simultánea",
+    "saldo_escritura_cop": 120901410,
+    "hito_entrega_material": "Al pagar los $80.000.000 con el paz y salvo del leasing",
+    "quien_asume_gastos_antes_entrega": "Vendedor",
+    "inicio_computo_plazo_escritura": "Día hábil siguiente a la firma de la promesa",
+    "retencion_registro_cop": 0,
+    "desembolsos": [
+      {
+        "id": 1,
+        "nombre": "Pago leasing al banco con aval previo",
+        "monto_cop": 411598590,
+        "entrega_material": false,
+        "firma_escritura": false,
+        "registro_dominio": false,
+        "autorizacion_bancaria_acreditada": true,
+        "garantia_independiente_devolucion": false
+      },
+      {
+        "id": 2,
+        "nombre": "Segundo pago con entrega simultánea",
+        "monto_cop": 80000000,
+        "entrega_material": true,
+        "firma_escritura": false,
+        "registro_dominio": false,
+        "autorizacion_bancaria_acreditada": true,
+        "garantia_independiente_devolucion": false
+      },
+      {
+        "id": 3,
+        "nombre": "Saldo contra escritura",
+        "monto_cop": 120901410,
+        "entrega_material": true,
+        "firma_escritura": true,
+        "registro_dominio": false,
+        "autorizacion_bancaria_acreditada": true,
+        "garantia_independiente_devolucion": false
+      }
+    ]
+  },
+  "nueva_propuesta": {
+    "modalidad": "leasing",
+    "precio_inmueble_cop": 600000000,
+    "precio_muebles_cop": 12500000,
+    "precio_total_cop": 612500000,
+    "hito_primer_pago": "El mismo día de la firma de la promesa sin esperar aval escrito",
+    "pago_intermedio_cop": 80000000,
+    "hito_pago_intermedio": "Contra paz y salvo del leasing, SIN entrega del inmueble",
+    "saldo_escritura_cop": 120901410,
+    "hito_entrega_material": "Únicamente al firmar la escritura pública en notaría",
+    "quien_asume_gastos_antes_entrega": "Administración proporcional al capital pagado por el comprador desde antes de la entrega",
+    "inicio_computo_plazo_escritura": "45 días hábiles desde confirmación bancaria de documentación completa",
+    "retencion_registro_cop": 0,
+    "comprador_asume_gastos_antes_entrega": true,
+    "desembolsos": [
+      {
+        "id": 1,
+        "nombre": "Pago leasing al firmar promesa",
+        "monto_cop": 411598590,
+        "entrega_material": false,
+        "firma_escritura": false,
+        "registro_dominio": false,
+        "autorizacion_bancaria_acreditada": false,
+        "garantia_independiente_devolucion": false
+      },
+      {
+        "id": 2,
+        "nombre": "Segundo pago al paz y salvo sin entrega",
+        "monto_cop": 80000000,
+        "entrega_material": false,
+        "firma_escritura": false,
+        "registro_dominio": false,
+        "autorizacion_bancaria_acreditada": false,
+        "garantia_independiente_devolucion": false,
+        "asume_gastos_antes_entrega": true
+      },
+      {
+        "id": 3,
+        "nombre": "Saldo contra escritura y entrega",
+        "monto_cop": 120901410,
+        "entrega_material": true,
+        "firma_escritura": true,
+        "registro_dominio": false,
+        "autorizacion_bancaria_acreditada": true,
+        "garantia_independiente_devolucion": false
+      }
+    ]
+  }
+}

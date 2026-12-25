@@ -1,0 +1,30 @@
+name: Acceptance Tests
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: 14 Acceptance Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run 14 acceptance tests (zero external dependencies)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 tests/test_aceptacion_14_pruebas.py
