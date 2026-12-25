@@ -1,0 +1,77 @@
+{
+  "nota_privacidad": "Plantilla de ejemplo con valores ficticios. Copie este archivo dentro de la carpeta privada '09. Planeacion financiera privada/' de cada propiedad y nunca guarde saldos reales dentro del directorio del skill.",
+  "compradores": [
+    {
+      "id": "comprador_1",
+      "rol": "Co-comprador 1",
+      "porcentaje_participacion": 50.0
+    },
+    {
+      "id": "comprador_2",
+      "rol": "Co-comprador 2",
+      "porcentaje_participacion": 50.0
+    }
+  ],
+  "criterios_riesgo_configurables": {
+    "nota": "Indicadores prudenciales configurables por la familia; NO son limites legales universales.",
+    "exposicion_sin_entrega_alerta_amarilla_pct": 15.0,
+    "exposicion_sin_entrega_alerta_naranja_pct": 35.0,
+    "exposicion_sin_entrega_alerta_roja_pct": 50.0,
+    "exposicion_sin_dominio_alerta_naranja_pct": 50.0,
+    "exposicion_sin_dominio_alerta_roja_pct": 75.0,
+    "reserva_minima_post_cierre_cop": 15000000,
+    "retencion_recomendada_registro_min_cop": 10000000,
+    "tasa_costo_oportunidad_ea_pct": 9.5
+  },
+  "fuentes_recursos_ejemplo": [
+    {
+      "id": "ahorros_c1",
+      "titular": "comprador_1",
+      "tipo": "cuenta_ahorros",
+      "libre_destinacion": true,
+      "aplica_para_muebles": true,
+      "monto_bruto_cop": 200000000,
+      "retencion_estimada_pct": 0.0,
+      "gmf_4x1000_aplicable": false,
+      "dias_habiles_disponibilidad": 1,
+      "requiere_promesa_firmada": false
+    },
+    {
+      "id": "ahorros_c2",
+      "titular": "comprador_2",
+      "tipo": "cuenta_ahorros",
+      "libre_destinacion": true,
+      "aplica_para_muebles": true,
+      "monto_bruto_cop": 180000000,
+      "retencion_estimada_pct": 0.0,
+      "gmf_4x1000_aplicable": true,
+      "dias_habiles_disponibilidad": 1,
+      "requiere_promesa_firmada": false
+    },
+    {
+      "id": "fpv_vivienda_c1",
+      "titular": "comprador_1",
+      "tipo": "fondo_pensiones_voluntarias",
+      "libre_destinacion": false,
+      "aplica_para_muebles": false,
+      "monto_bruto_cop": 180000000,
+      "retencion_estimada_pct": 0.0,
+      "retencion_contingente_estres_pct": 7.0,
+      "gmf_4x1000_aplicable": false,
+      "dias_habiles_disponibilidad": 3,
+      "requiere_promesa_firmada": true
+    },
+    {
+      "id": "cesantias_c2",
+      "titular": "comprador_2",
+      "tipo": "cesantias",
+      "libre_destinacion": false,
+      "aplica_para_muebles": false,
+      "monto_bruto_cop": 45000000,
+      "retencion_estimada_pct": 0.0,
+      "gmf_4x1000_aplicable": false,
+      "dias_habiles_disponibilidad": 5,
+      "requiere_promesa_firmada": true
+    }
+  ]
+}
