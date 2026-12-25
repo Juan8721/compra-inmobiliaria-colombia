@@ -1,0 +1,8 @@
+interface:
+  display_name: "Compra Inmobiliaria Colombia"
+  short_description: "Evaluación, negociación y compra de inmuebles en Colombia"
+  brand_color: "#18372E"
+  default_prompt: "Usa $compra-inmobiliaria-colombia para evaluar esta propiedad, revisar sus documentos, calcular mi exposición financiera y preparar los siguientes pasos."
+
+policy:
+  allow_implicit_invocation: true
