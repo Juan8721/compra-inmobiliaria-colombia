@@ -1,0 +1,787 @@
+#!/usr/bin/env python3
+"""
+Extracción documental 100 % local (TXT/MD/HTML/DOCX/XLSX/PDF/OCR en macOS),
+parser limpio de Certificados de Tradición y Libertad (SNR), matriz de consistencia
+documental, auditoría probatoria de certificados de leasing y filtro de privacidad
+para mensajes externos (Módulos 3, 5, 8 y 11).
+Sin dependencias externas de pip (Python 3.10+ estándar + PDFKit/Vision nativo de macOS).
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from calcular_exposicion import a_decimal, formatear_cop, formatear_pct
+
+SWIFT_EXTRACTOR = r"""
+import Foundation
+import PDFKit
+import Vision
+import AppKit
+
+let args = CommandLine.arguments
+guard args.count >= 2 else { exit(1) }
+let path = args[1]
+let url = URL(fileURLWithPath: path)
+let ext = url.pathExtension.lowercased()
+
+func ocrCGImage(_ cgImage: CGImage) -> String {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["es-ES", "en-US"]
+    request.usesLanguageCorrection = true
+    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+    do {
+        try handler.perform([request])
+        guard let obs = request.results else { return "" }
+        return obs.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    } catch {
+        return ""
+    }
+}
+
+if ext == "pdf" {
+    guard let doc = PDFDocument(url: url) else {
+        fputs("ERROR_PDF\n", stderr)
+        exit(2)
+    }
+    for i in 0..<doc.pageCount {
+        guard let page = doc.page(at: i) else { continue }
+        var txt = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if txt.count < 40 {
+            let rect = page.bounds(for: .mediaBox)
+            let scale: CGFloat = 2.0
+            let width = Int(max(1, rect.width * scale))
+            let height = Int(max(1, rect.height * scale))
+            if let cs = CGColorSpace(name: CGColorSpace.sRGB),
+               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                ctx.scaleBy(x: scale, y: scale)
+                page.draw(with: .mediaBox, to: ctx)
+                if let cg = ctx.makeImage() {
+                    let ocrTxt = ocrCGImage(cg).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if ocrTxt.count > txt.count { txt = ocrTxt }
+                }
+            }
+        }
+        print("[PAGINA \(i + 1)]")
+        print(txt)
+    }
+} else {
+    guard let img = NSImage(contentsOf: url),
+          let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        fputs("ERROR_IMG\n", stderr)
+        exit(3)
+    }
+    print("[PAGINA 1]")
+    print(ocrCGImage(cg))
+}
+"""
+
+
+def _extraer_docx(ruta: Path) -> str:
+    bloques: List[str] = []
+    with zipfile.ZipFile(ruta, "r") as zf:
+        if "word/document.xml" not in zf.namelist():
+            return ""
+        raiz = ET.fromstring(zf.read("word/document.xml"))
+        ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        for p in raiz.iter(f"{ns}p"):
+            textos = [t.text for t in p.iter(f"{ns}t") if t.text]
+            if textos:
+                bloques.append("".join(textos))
+    return "\n".join(bloques)
+
+
+def _extraer_xlsx(ruta: Path) -> str:
+    lineas: List[str] = []
+    with zipfile.ZipFile(ruta, "r") as zf:
+        shared: List[str] = []
+        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+        if "xl/sharedStrings.xml" in zf.namelist():
+            s_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in s_root.findall(f"{ns}si"):
+                shared.append("".join(t.text or "" for t in si.iter(f"{ns}t")))
+        hojas = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+        for idx, h in enumerate(hojas, start=1):
+            lineas.append(f"[HOJA {idx}]")
+            h_root = ET.fromstring(zf.read(h))
+            for row in h_root.iter(f"{ns}row"):
+                celdas: List[str] = []
+                for c in row.findall(f"{ns}c"):
+                    tipo = c.attrib.get("t", "")
+                    v_el = c.find(f"{ns}v")
+                    is_el = c.find(f"{ns}is")
+                    if tipo == "s" and v_el is not None and v_el.text is not None:
+                        pos = int(v_el.text)
+                        celdas.append(shared[pos] if 0 <= pos < len(shared) else "")
+                    elif tipo == "inlineStr" and is_el is not None:
+                        celdas.append("".join(t.text or "" for t in is_el.iter(f"{ns}t")))
+                    elif v_el is not None and v_el.text is not None:
+                        celdas.append(v_el.text)
+                if any(x.strip() for x in celdas):
+                    lineas.append("\t".join(celdas))
+    return "\n".join(lineas)
+
+
+def extraer_texto_local(ruta_archivo: str | Path) -> str:
+    """Extrae texto localmente sin subir documentos a servicios externos."""
+    ruta = Path(ruta_archivo)
+    if not ruta.exists():
+        raise FileNotFoundError(f"No existe el archivo: {ruta}")
+    ext = ruta.suffix.lower()
+
+    if ext in (".txt", ".md", ".csv", ".tsv", ".json"):
+        return ruta.read_text(encoding="utf-8", errors="replace")
+    if ext in (".html", ".htm"):
+        bruto = ruta.read_text(encoding="utf-8", errors="replace")
+        sin_scripts = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", bruto, flags=re.S | re.I)
+        texto = re.sub(r"<[^>]+>", " ", sin_scripts)
+        return html.unescape(re.sub(r"\s+", " ", texto)).strip()
+    if ext == ".docx":
+        return _extraer_docx(ruta)
+    if ext == ".xlsx":
+        return _extraer_xlsx(ruta)
+    if ext in (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".heic", ".tif", ".tiff"):
+        swift_bin = shutil.which("swift")
+        if swift_bin:
+            proc = subprocess.run(
+                [swift_bin, "-e", SWIFT_EXTRACTOR, str(ruta)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout
+        if ext == ".pdf" and shutil.which("pdftotext"):
+            proc = subprocess.run(
+                ["pdftotext", "-layout", str(ruta), "-"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout
+        raise RuntimeError(
+            f"No fue posible extraer localmente '{ruta.name}'. Verifique soporte PDFKit/Vision (macOS) o pdftotext."
+        )
+    if shutil.which("textutil") and ext in (".doc", ".rtf"):
+        proc = subprocess.run(
+            ["textutil", "-convert", "txt", "-stdout", str(ruta)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+    return ruta.read_text(encoding="utf-8", errors="replace")
+
+
+def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
+    """
+    Parser limpio (clean-room) para Certificados de Tradición y Libertad expedidos por la SNR en Colombia.
+    Extrae cabecera, áreas por piso, coeficiente, anotaciones, titulares actuales ('X'),
+    falsa tradición ('I'), hipotecas vigentes vs. canceladas, embargos y servidumbres.
+    """
+    limpio = re.sub(
+        r"SUPERINTENDENCIA DE NOTARIADO Y REGISTRO(?: LA GUARDA DE LA FE PUBLICA)?[^\n]*",
+        "",
+        texto,
+    )
+
+    def _buscar(patron: str, flags: int = re.I) -> Optional[str]:
+        m = re.search(patron, limpio, flags)
+        return m.group(1).strip() if m else None
+
+    matricula = _buscar(r"Nro\s*Matr[íi]cula:\s*([0-9A-Za-z-]+)") or _buscar(
+        r"Matr[íi]cula\s*Inmobiliaria[:\s]+([0-9]{3}-[0-9]+)"
+    )
+    estado_folio = _buscar(r"ESTADO\s+DEL\s+FOLIO:\s*([A-ZÁÉÍÓÚ]+)")
+    cod_catastral = _buscar(r"CODIGO\s+CATASTRAL:\s*([0-9A-Za-z]+?)(?:COD\s+CATASTRAL|\s|\n)")
+    nupre = _buscar(r"NUPRE:\s*([0-9A-Za-z]+)")
+    circulo = _buscar(r"CIRCULO\s+REGISTRAL:\s*([^\n]+?)(?:DEPTO:|\n)")
+    matriz = _buscar(r"MATRICULA\s+ABIERTA\s+CON\s+BASE\s+EN[^\n]*\n\s*([0-9]{3}\s*-\s*[0-9]+)")
+    if matriz:
+        matriz = re.sub(r"\s+", "", matriz)
+
+    # Cabida y áreas en descripción
+    cabida_match = re.search(
+        r"DESCRIPCION:\s*CABIDA\s+Y\s+LINDEROS\s*(.*?)(?:AREA\s+Y\s+COEFICIENTE|COMPLEMENTACION:)",
+        limpio,
+        re.S | re.I,
+    )
+    cabida_txt = cabida_match.group(1).strip() if cabida_match else ""
+
+    area_lote = None
+    m_lote = re.search(r"LOTE[^\n]{0,80}?AREA\s+DE\s+([0-9]+(?:[.,][0-9]+)?)\s*M(?:TS?\.?2|2)", cabida_txt, re.I)
+    if m_lote:
+        area_lote = float(m_lote.group(1).replace(",", "."))
+
+    areas_pisos: List[float] = []
+    for mp in re.finditer(
+        r"AREA\s+CONSTR?UIDA\s+EN\s+EL\s+(?:PRIMER|SEGUNDO|TERCER|[0-9]+)\s+PISO\s+DE\s+([0-9]+(?:[.,][0-9]+)?)",
+        cabida_txt,
+        re.I,
+    ):
+        areas_pisos.append(float(mp.group(1).replace(",", ".")))
+    suma_pisos = round(sum(areas_pisos), 2) if areas_pisos else None
+
+    coef = None
+    m_coef = re.search(r"COEFICIENTE(?:\s+DE\s+PROPIEDAD)?\s*[:\s]\s*([0-9]+(?:[.,][0-9]+)?)\s*%", cabida_txt, re.I)
+    if m_coef:
+        coef = float(m_coef.group(1).replace(",", "."))
+
+    # Anotaciones
+    bloques_anot = list(
+        re.finditer(
+            r"ANOTACION:\s*Nro\s*0*([0-9]+)\s+Fecha:\s*([0-9-]+)\s+Radicaci[óo]n:\s*([^\n]+)\n(.*?)(?=ANOTACION:\s*Nro|NRO\s+TOTAL\s+DE\s+ANOTACIONES|SALVEDADES:|FIN\s+DE\s+ESTE\s+DOCUMENTO|$)",
+            limpio,
+            re.S | re.I,
+        )
+    )
+
+    anotaciones: List[Dict[str, Any]] = []
+    canceladas: Dict[int, int] = {}
+
+    for b in bloques_anot:
+        nro = int(b.group(1))
+        fecha = b.group(2).strip()
+        rad = b.group(3).strip()
+        cuerpo = b.group(4)
+
+        doc_m = re.search(r"Doc:\s*(.*?)(?:VALOR\s+ACTO:|\n)", cuerpo, re.I)
+        val_m = re.search(r"VALOR\s+ACTO:\s*\$\s*([0-9.,]+)", cuerpo, re.I)
+        esp_m = re.search(r"ESPECIFICACION:\s*(.*?)(?:PERSONAS\s+QUE\s+INTERVIENEN|\n)", cuerpo, re.S | re.I)
+        especificacion = re.sub(r"\s+", " ", esp_m.group(1)).strip() if esp_m else ""
+
+        titulares_x: List[str] = []
+        falsa_tradicion_i: List[str] = []
+        for linea in cuerpo.splitlines():
+            ls = linea.strip()
+            if ls.startswith(("A:", "DE:")):
+                if re.search(r"(?:\bX\s*$|NIT#?\s*[0-9]+X\b|CC#?\s*[0-9]+\s*X\b)", ls):
+                    if ls.startswith("A:"):
+                        titulares_x.append(ls[2:].strip())
+                if re.search(r"(?:\bI\s*$|CC#?\s*[0-9]+\s*I\b)", ls):
+                    falsa_tradicion_i.append(ls)
+
+        es_cancelacion = "CANCELACION" in especificacion.upper() or "DESAFECTAC" in especificacion.upper()
+        cancela_nro = None
+        if es_cancelacion:
+            mc = re.search(r"ANOTACI[ÓO]N\s*N[°ºo.]*\s*0*([0-9]+)", especificacion, re.I)
+            if mc:
+                cancela_nro = int(mc.group(1))
+                canceladas[cancela_nro] = nro
+
+        esp_up = especificacion.upper()
+        anotaciones.append(
+            {
+                "numero": nro,
+                "fecha": fecha,
+                "radicacion": rad,
+                "documento": doc_m.group(1).strip() if doc_m else "",
+                "valor_acto": val_m.group(1).strip() if val_m else "0",
+                "especificacion": especificacion,
+                "adquirentes_dominio_x": titulares_x,
+                "falsa_tradicion_i": falsa_tradicion_i,
+                "es_modo_adquisicion": "MODO DE ADQUISICION" in esp_up or "COMPRAVENTA" in esp_up or "TRANSFERENCIA DE DOMINIO" in esp_up,
+                "es_hipoteca": "HIPOTECA" in esp_up and not es_cancelacion,
+                "es_embargo_o_cautelar": any(k in esp_up for k in ("EMBARGO", "DEMANDA", "CAUTELAR", "PROHIBICION")),
+                "es_servidumbre": "SERVIDUMBRE" in esp_up and not es_cancelacion,
+                "es_propiedad_horizontal": "PROPIEDAD HORIZONTAL" in esp_up,
+                "es_afectacion_o_patrimonio": any(k in esp_up for k in ("VIVIENDA FAMILIAR", "PATRIMONIO DE FAMILIA")),
+                "es_cancelacion": es_cancelacion,
+                "cancela_anotacion": cancela_nro,
+            }
+        )
+
+    propietarios_actuales: List[str] = []
+    for a in reversed(anotaciones):
+        if a["es_modo_adquisicion"] and a["adquirentes_dominio_x"]:
+            propietarios_actuales = a["adquirentes_dominio_x"]
+            break
+
+    hipotecas_vigentes = [a for a in anotaciones if a["es_hipoteca"] and a["numero"] not in canceladas]
+    embargos_vigentes = [a for a in anotaciones if a["es_embargo_o_cautelar"] and a["numero"] not in canceladas]
+    servidumbres_vigentes = [a for a in anotaciones if a["es_servidumbre"] and a["numero"] not in canceladas]
+    afectaciones_vigentes = [a for a in anotaciones if a["es_afectacion_o_patrimonio"] and a["numero"] not in canceladas]
+    hay_falsa_tradicion = any(bool(a["falsa_tradicion_i"]) or "FALSA TRADICION" in a["especificacion"].upper() for a in anotaciones)
+
+    return {
+        "matricula": matricula,
+        "circulo_registral": circulo,
+        "estado_folio": estado_folio,
+        "codigo_catastral": cod_catastral,
+        "nupre": nupre,
+        "matricula_matriz": matriz,
+        "area_lote_m2": area_lote,
+        "areas_pisos_m2": areas_pisos,
+        "suma_areas_pisos_m2": suma_pisos,
+        "coeficiente_pct": coef,
+        "total_anotaciones": len(anotaciones),
+        "propietarios_actuales": propietarios_actuales,
+        "hipotecas_vigentes": hipotecas_vigentes,
+        "embargos_vigentes": embargos_vigentes,
+        "servidumbres_vigentes": servidumbres_vigentes,
+        "afectaciones_vigentes": afectaciones_vigentes,
+        "anotaciones_canceladas_mapa": canceladas,
+        "alerta_falsa_tradicion": hay_falsa_tradicion,
+        "anotaciones": anotaciones,
+    }
+
+
+def validar_consistencia_documental(expediente: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Cruza datos clave entre documentos del inmueble (publicación comercial, escritura/RPH,
+    folio de matrícula, predial, leasing y promesa) y construye la Matriz de Consistencia Documental.
+    """
+    matriz: List[Dict[str, Any]] = []
+    precio_inmueble = a_decimal(expediente.get("precio_inmueble_cop", 0))
+
+    # 1. Áreas construidas y de lote (PRUEBA 4)
+    areas = expediente.get("areas_construidas_m2", [])
+    # Formato esperado: [{"fuente": "Publicación comercial (pág. 1)", "area_m2": 151}, ...]
+    if len(areas) >= 2:
+        ordenadas = sorted(areas, key=lambda x: float(x["area_m2"]), reverse=True)
+        for i in range(len(ordenadas) - 1):
+            doc_a = ordenadas[i]
+            doc_b = ordenadas[i + 1]
+            a_val = Decimal(str(doc_a["area_m2"]))
+            b_val = Decimal(str(doc_b["area_m2"]))
+            if a_val != b_val:
+                dif = a_val - b_val
+                pct_dif = ((dif / b_val) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                es_comercial = any(
+                    k in doc_a["fuente"].lower() for k in ("comercial", "publicaci", "portal", "ficha", "anuncio")
+                )
+                impacto_m2 = ""
+                if precio_inmueble > 0:
+                    pm2_a = precio_inmueble / a_val
+                    pm2_b = precio_inmueble / b_val
+                    impacto_m2 = (
+                        f" El $/m² pasa de {formatear_cop(pm2_a)}/m² a {formatear_cop(pm2_b)}/m²."
+                    )
+                clasificacion = (
+                    "Sospecha (posible inflación comercial o ampliación sin protocolizar)"
+                    if es_comercial
+                    else "Discrepancia descriptiva (verificar balcón/cuadro de áreas en RPH)"
+                )
+                riesgo = "🟠 Medio-alto" if es_comercial else "🟡 Medio"
+                matriz.append(
+                    {
+                        "dato": "Área construida (m²)",
+                        "documento_a": f"{doc_a['fuente']}: {a_val} m²",
+                        "documento_b": f"{doc_b['fuente']}: {b_val} m²",
+                        "diferencia": f"{dif} m² ({formatear_pct(pct_dif)}).{impacto_m2}",
+                        "clasificacion": clasificacion,
+                        "riesgo": riesgo,
+                        "accion_recomendada": (
+                            "Solicitar planos aprobados, cuadro de áreas del RPH, licencias de reformas y medir en visita "
+                            "técnica antes de aceptar compra como cuerpo cierto."
+                        ),
+                        "responsable": "Compradores / Inspector técnico / Vendedor",
+                        "estado": "Pendiente",
+                    }
+                )
+
+    areas_lote = expediente.get("areas_lote_m2", [])
+    if len(areas_lote) >= 2:
+        la, lb = areas_lote[0], areas_lote[1]
+        va, vb = Decimal(str(la["area_m2"])), Decimal(str(lb["area_m2"]))
+        if va != vb:
+            matriz.append(
+                {
+                    "dato": "Área de lote (m²)",
+                    "documento_a": f"{la['fuente']}: {va} m²",
+                    "documento_b": f"{lb['fuente']}: {vb} m²",
+                    "diferencia": f"{abs(va - vb)} m² de diferencia.",
+                    "clasificacion": "Discrepancia",
+                    "riesgo": "🟡 Medio",
+                    "accion_recomendada": "Verificar polígono y linderos en escritura del RPH frente a cerramiento físico.",
+                    "responsable": "Abogada / Inspector técnico",
+                    "estado": "Pendiente",
+                }
+            )
+
+    # 2. Códigos catastrales / NUPRE / titulares prediales (PRUEBA 5)
+    codigos = expediente.get("codigos_catastrales", [])
+    if len(codigos) >= 2:
+        base_c = codigos[0]
+        for otro_c in codigos[1:]:
+            c1 = str(base_c["codigo"]).strip()
+            c2 = str(otro_c["codigo"]).strip()
+            if c1 != c2:
+                matriz.append(
+                    {
+                        "dato": "Código / Cédula catastral",
+                        "documento_a": f"{base_c['fuente']}: {c1}",
+                        "documento_b": f"{otro_c['fuente']}: {c2}",
+                        "diferencia": "Códigos catastrales no coinciden dígito a dígito.",
+                        "clasificacion": "Discrepancia catastral-registral",
+                        "riesgo": "🟠 Medio-alto",
+                        "accion_recomendada": (
+                            "Revisar salvedades ICARE en CTL, solicitar estado de cuenta consolidado en Hacienda Municipal, "
+                            "gestionar actualización catastral y exigir paz y salvo predial y de valorización al escriturar."
+                        ),
+                        "responsable": "Vendedor / Abogada",
+                        "estado": "Pendiente",
+                    }
+                )
+
+    titular_ctl = str(expediente.get("propietario_ctl", "")).strip()
+    titulares_predial = expediente.get("titulares_predial", [])
+    if titular_ctl and titulares_predial:
+        texto_pred = ", ".join(titulares_predial)
+        if titular_ctl.lower() not in texto_pred.lower():
+            matriz.append(
+                {
+                    "dato": "Titular en factura de Impuesto Predial",
+                    "documento_a": f"Certificado de Tradición (CTL): {titular_ctl}",
+                    "documento_b": f"Factura(s) Impuesto Predial: {texto_pred}",
+                    "diferencia": "El cobro predial aún figura a nombre de propietarios anteriores.",
+                    "clasificacion": "Discrepancia fiscal/administrativa",
+                    "riesgo": "🟡 Medio",
+                    "accion_recomendada": "Actualizar sujeto pasivo ante Hacienda/Catastro y verificar paz y salvo consolidado.",
+                    "responsable": "Vendedor",
+                    "estado": "Pendiente",
+                }
+            )
+
+    # 3. Vendedor comercial vs. Propietario inscrito en CTL
+    vendedor_comercial = str(expediente.get("vendedor_comercial", "")).strip()
+    modalidad = str(expediente.get("modalidad", "ordinaria")).lower()
+    if titular_ctl and vendedor_comercial and titular_ctl.lower() != vendedor_comercial.lower():
+        es_leasing = modalidad == "leasing"
+        matriz.append(
+            {
+                "dato": "Titularidad del derecho real de dominio",
+                "documento_a": f"CTL vigente: {titular_ctl} (100 % dominio)",
+                "documento_b": f"Oferta / Promesa: {vendedor_comercial}",
+                "diferencia": (
+                    "Quien negocia es locatario, no propietario inscrito; la transferencia exige aceptación y escritura del banco."
+                    if es_leasing
+                    else "Quien ofrece vender NO figura como propietario inscrito en el folio de matrícula."
+                ),
+                "clasificacion": (
+                    "Condición estructural de leasing (requiere aval bancario)"
+                    if es_leasing
+                    else "Problema jurídico confirmado"
+                ),
+                "riesgo": "🟠 Medio-alto" if es_leasing else "🔴 Alto",
+                "accion_recomendada": (
+                    "Estructurar acuerdo de cesión de opción de adquisición sujeto a aceptación expresa y escrita del banco titular."
+                    if es_leasing
+                    else "Bloquear cualquier firma o giro hasta acreditar titularidad o poder legítimo del propietario inscrito."
+                ),
+                "responsable": "Abogada / Entidad financiera",
+                "estado": "Abierto",
+            }
+        )
+
+    # 4. Paridad de co-compradores (50 % / 50 % = 100 %)
+    compradores = expediente.get("compradores", [])
+    if compradores:
+        suma_pct = sum(Decimal(str(c.get("porcentaje", 0))) for c in compradores)
+        if suma_pct != Decimal("100"):
+            matriz.append(
+                {
+                    "dato": "Porcentajes de participación compradores",
+                    "documento_a": "Ficha compradores",
+                    "documento_b": f"Suma declarada: {suma_pct} %",
+                    "diferencia": f"Los porcentajes no suman 100 % (diferencia: {Decimal('100') - suma_pct} %).",
+                    "clasificacion": "Problema jurídico confirmado",
+                    "riesgo": "🔴 Alto",
+                    "accion_recomendada": "Corregir porcentajes exactos de adquisición para que sumen 100 %.",
+                    "responsable": "Compradores / Abogada",
+                    "estado": "Abierto",
+                }
+            )
+        docs_revision_co = expediente.get("documentos_con_compradores", [])
+        nombres_esperados = [str(c["nombre"]) for c in compradores if c.get("nombre")]
+        for d in docs_revision_co:
+            mencionados = " ".join(d.get("compradores_mencionados", [])).lower()
+            faltantes = [n for n in nombres_esperados if n.lower() not in mencionados]
+            if faltantes:
+                matriz.append(
+                    {
+                        "dato": "Inclusión de todos los co-compradores",
+                        "documento_a": f"Compradores previstos: {', '.join(nombres_esperados)}",
+                        "documento_b": f"{d['fuente']}: menciona {', '.join(d.get('compradores_mencionados', []))}",
+                        "diferencia": f"Omite a: {', '.join(faltantes)}.",
+                        "clasificacion": "Discrepancia material",
+                        "riesgo": "🟠 Medio-alto",
+                        "accion_recomendada": "Exigir que toda aprobación bancaria, concepto, promesa y escritura incluya a ambos compradores.",
+                        "responsable": "Abogada / Banco",
+                        "estado": "Abierto",
+                    }
+                )
+
+    return {
+        "total_hallazgos": len(matriz),
+        "matriz_consistencia": matriz,
+    }
+
+
+def auditar_certificados_leasing(datos: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Audita el alcance probatorio real de certificados y cartas de un leasing habitacional
+    (o marca NO_APLICA cuando es compraventa ordinaria). Cubre PRUEBA 8 y PRUEBA 12.
+    """
+    modalidad = str(datos.get("modalidad", "leasing")).lower().strip()
+    if modalidad != "leasing" or datos.get("leasing_no_aplica", False):
+        return {
+            "modalidad": modalidad,
+            "estado_seccion_leasing": "NO_APLICA",
+            "mensaje": "Compraventa sin leasing habitacional: la sección 06 Leasing se marca como 'No aplica'.",
+            "demuestra_cancelacion_total": None,
+            "demuestra_aceptacion_cesion": None,
+            "alertas": [],
+        }
+
+    certificados = datos.get("certificados", [])
+    demuestra_al_dia = False
+    tiene_saldo_corte = False
+    tiene_liquidacion_definitiva_opcion = False
+    demuestra_cancelacion_total = False
+    demuestra_aceptacion_cesion = False
+    incluye_todos_compradores = False
+
+    evaluacion_individual: List[Dict[str, Any]] = []
+    for cert in certificados:
+        nombre = cert.get("nombre", "Documento bancario")
+        texto = str(cert.get("texto", "")).lower()
+        acredita: List[str] = []
+        no_acredita: List[str] = []
+
+        if "al día" in texto or "al dia" in texto:
+            demuestra_al_dia = True
+            acredita.append("Obligación al día en cuotas mensuales vencidas a la fecha de expedición.")
+            no_acredita.extend(
+                [
+                    "NO demuestra cancelación total del contrato de leasing ni paz y salvo definitivo.",
+                    "NO demuestra liquidación de ejercicio anticipado de la opción de adquisición.",
+                    "NO demuestra aceptación bancaria de cesión del contrato ni de la opción a favor de los compradores.",
+                ]
+            )
+        if "saldo al corte" in texto or ("saldo" in texto and "liquidación definitiva" not in texto and "paz y salvo" not in texto):
+            tiene_saldo_corte = True
+            acredita.append("Saldo referencial de la obligación a la fecha de corte.")
+            no_acredita.extend(
+                [
+                    "NO equivale a liquidación oficial discriminada (capital + opción + seguros) para pago anticipado.",
+                    "NO autoriza cesión ni escrituración directa a terceros.",
+                ]
+            )
+        if "paz y salvo" in texto and ("cancelación total" in texto or "extinguida" in texto or "cancelado" in texto):
+            demuestra_cancelacion_total = True
+            acredita.append("Cancelación total / paz y salvo de la obligación financiera.")
+            if "acepta" not in texto and "cesión" not in texto and "escritur" not in texto:
+                no_acredita.append("Por sí solo NO acredita aceptación de cesión ni orden de escriturar a terceros.")
+        if ("acepta" in texto or "autoriza expresamente" in texto) and ("cesión" in texto or "cesion" in texto or "opción" in texto):
+            if "solicito" not in texto and "respetuosamente manifiesto" not in texto:
+                demuestra_aceptacion_cesion = True
+                acredita.append("Aceptación expresa de la entidad financiera sobre la cesión/opción.")
+                if datos.get("numero_compradores", 2) <= 1 or "50%" in texto or "ambos" in texto:
+                    incluye_todos_compradores = True
+        if "solicito" in texto or "asunto: solicitud" in texto:
+            acredita.append("Borrador o carta de solicitud del locatario/cesionarios.")
+            no_acredita.append("Una solicitud o radicado NO constituye aprobación ni obliga al banco.")
+
+        evaluacion_individual.append(
+            {
+                "documento": nombre,
+                "que_acredita": acredita,
+                "que_no_acredita": no_acredita,
+            }
+        )
+
+    alertas: List[str] = []
+    if demuestra_al_dia and not demuestra_cancelacion_total:
+        alertas.append(
+            "🔴 Estar al día en las cuotas mensuales del leasing solo acredita ausencia de mora actual; "
+            "NO demuestra su cancelación total ni paz y salvo."
+        )
+    if not demuestra_aceptacion_cesion:
+        alertas.append(
+            "🔴 No existe aceptación expresa y escrita del banco propietario sobre la cesión del contrato o de la opción "
+            "de adquisición ni confirmación de escrituración directa a favor de los compradores."
+        )
+    if tiene_saldo_corte and not tiene_liquidacion_definitiva_opcion:
+        alertas.append(
+            "🟠 Solo existe certificado de saldo al corte; falta liquidación definitiva vigente para ejercicio anticipado "
+            "que discrimine capital, valor de la opción de adquisición, seguros y cargos."
+        )
+
+    return {
+        "modalidad": "leasing",
+        "estado_seccion_leasing": "ACTIVA",
+        "demuestra_obligacion_al_dia": demuestra_al_dia,
+        "tiene_saldo_referencial_corte": tiene_saldo_corte,
+        "tiene_liquidacion_definitiva_opcion": tiene_liquidacion_definitiva_opcion,
+        "demuestra_cancelacion_total": demuestra_cancelacion_total,
+        "demuestra_aceptacion_cesion": demuestra_aceptacion_cesion,
+        "aceptacion_cubre_todos_compradores": incluye_todos_compradores,
+        "semaforo_riesgo_leasing": (
+            "🟢 Bajo" if (demuestra_cancelacion_total and demuestra_aceptacion_cesion) else "🔴 Alto"
+        ),
+        "evaluacion_documentos": evaluacion_individual,
+        "alertas": alertas,
+    }
+
+
+PATRONES_FUGA_PRIVACIDAD = [
+    (
+        r"\b(?:tenemos|contamos\s+con)\s+(?:un\s+total\s+de\s+|disponibles?\s+|en\s+cuentas?\s+)[^.\n]{0,60}\$?\s*[0-9]{2,3}(?:[.,][0-9]{3})+",
+        "Revela saldo total o disponibilidad agregada de cuentas familiares.",
+    ),
+    (
+        r"\b(?:patrimonio|liquidez\s+total|ahorros\s+totales|saldo\s+en\s+cuenta|colch[óo]n|reserva\s+(?:familiar|interna|restante)|margen\s+restante)\b",
+        "Menciona patrimonio, saldos internos, colchón o reserva privada del comprador.",
+    ),
+    (
+        r"\b(?:precio\s+m[áa]ximo|techo\s+m[áa]ximo|podr[íi]amos\s+subir\s+hasta|nuestro\s+l[íi]mite\s+es)\b",
+        "Expone el precio techo o límite máximo de negociación del comprador.",
+    ),
+    (
+        r"\b(?:cuenta\s+(?:de\s+ahorros|corriente)\s*(?:no\.?|n[úu]mero|#)\s*[0-9-]{6,})\b",
+        "Incluye número de cuenta bancaria privada innecesario en comunicación comercial.",
+    ),
+]
+
+
+def validar_privacidad_mensaje(
+    texto_mensaje: str,
+    datos_reservados: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Verifica que un borrador de mensaje para vendedor o intermediario NO filtre
+    información financiera familiar reservada, saldos, reservas, cuentas ni techos internos (PRUEBA 10).
+    """
+    hallazgos: List[Dict[str, str]] = []
+
+    for patron, motivo in PATRONES_FUGA_PRIVACIDAD:
+        for m in re.finditer(patron, texto_mensaje, flags=re.I):
+            hallazgos.append(
+                {
+                    "tipo": "patron_financiero_sensible",
+                    "fragmento": m.group(0).strip(),
+                    "motivo": motivo,
+                }
+            )
+
+    for secreto in (datos_reservados or []):
+        sec_limpio = str(secreto).strip()
+        if sec_limpio and sec_limpio.lower() in texto_mensaje.lower():
+            hallazgos.append(
+                {
+                    "tipo": "dato_reservado_explicito",
+                    "fragmento": sec_limpio,
+                    "motivo": "Coincide con un saldo, cuenta o dato marcado como estrictamente confidencial en el perfil.",
+                }
+            )
+
+    aprobado = len(hallazgos) == 0
+    return {
+        "aprobado_para_enviar_a_contraparte": aprobado,
+        "estado": "APROBADO" if aprobado else "BLOQUEADO_POR_PRIVACIDAD",
+        "total_fugas_detectadas": len(hallazgos),
+        "fugas_detectadas": hallazgos,
+        "recomendacion": (
+            "El mensaje cumple las reglas de reserva patrimonial. Requiere confirmación del usuario antes de enviarse."
+            if aprobado
+            else "NO enviar este mensaje. Elimine toda referencia a saldos disponibles, reservas, números de cuenta, "
+            "desglose interno de fondos o techos máximos y limite el texto a los montos/plazos de la oferta."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Valida consistencia documental, parsea CTL, audita certificados de leasing y filtra privacidad."
+    )
+    parser.add_argument(
+        "--modo",
+        default="documentos",
+        choices=["documentos", "ctl", "extraer", "leasing", "privacidad"],
+        help="Modo de operación del validador.",
+    )
+    parser.add_argument("--entrada", help="Archivo JSON de entrada (para modos documentos, leasing o privacidad).")
+    parser.add_argument("--archivo", help="Archivo individual a procesar (CTL PDF/TXT, documento o borrador de mensaje).")
+    parser.add_argument("--json", action="store_true", help="Imprime salida en formato JSON.")
+    args = parser.parse_args()
+
+    if args.modo == "extraer":
+        if not args.archivo:
+            parser.error("En --modo extraer debe indicar --archivo <ruta>.")
+        print(extraer_texto_local(args.archivo))
+        return 0
+
+    if args.modo == "ctl":
+        if not args.archivo:
+            parser.error("En --modo ctl debe indicar --archivo <folio.pdf|.txt>.")
+        res = parsear_ctl_snr(extraer_texto_local(args.archivo))
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.modo == "privacidad":
+        datos_res: List[str] = []
+        if args.entrada:
+            cfg = json.loads(Path(args.entrada).read_text(encoding="utf-8"))
+            texto = cfg.get("mensaje", "")
+            datos_res = cfg.get("datos_reservados", [])
+        elif args.archivo:
+            texto = Path(args.archivo).read_text(encoding="utf-8")
+        else:
+            parser.error("En --modo privacidad indique --archivo <mensaje.txt> o --entrada <config.json>.")
+        res = validar_privacidad_mensaje(texto, datos_res)
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(f"Estado privacidad: {res['estado']} (fugas detectadas: {res['total_fugas_detectadas']})")
+            for f in res["fugas_detectadas"]:
+                print(f"  - [{f['tipo']}] '{f['fragmento']}' -> {f['motivo']}")
+        return 0
+
+    if not args.entrada:
+        parser.error(f"En --modo {args.modo} debe indicar --entrada <archivo.json>.")
+    datos = json.loads(Path(args.entrada).read_text(encoding="utf-8"))
+
+    if args.modo == "leasing":
+        res = auditar_certificados_leasing(datos)
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(f"Sección leasing: {res['estado_seccion_leasing']}")
+            for al in res.get("alertas", []):
+                print(f"  {al}")
+        return 0
+
+    res = validar_consistencia_documental(datos)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print("Dato | Documento A | Documento B | Diferencia | Clasificación | Riesgo | Acción recomendada")
+        print("--- | --- | --- | --- | --- | --- | ---")
+        for fila in res["matriz_consistencia"]:
+            print(
+                f"{fila['dato']} | {fila['documento_a']} | {fila['documento_b']} | "
+                f"{fila['diferencia']} | {fila['clasificacion']} | {fila['riesgo']} | {fila['accion_recomendada']}"
+            )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
