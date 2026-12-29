@@ -1,0 +1,15 @@
+{
+  "name": "compra-inmobiliaria-colombia",
+  "version": "1.1.0",
+  "description": "Asistente del comprador para evaluar, negociar, auditar documentos y cerrar compras de inmuebles en Colombia (vivienda, casas de descanso, lotes, propiedad horizontal, leasing habitacional, hipoteca o contado).",
+  "author": {
+    "name": "compra-inmobiliaria-colombia contributors",
+    "url": "https://github.com/Juan8721/compra-inmobiliaria-colombia"
+  },
+  "homepage": "https://github.com/Juan8721/compra-inmobiliaria-colombia",
+  "repository": "https://github.com/Juan8721/compra-inmobiliaria-colombia",
+  "license": "MIT",
+  "skills": [
+    "."
+  ]
+}
