@@ -313,6 +313,62 @@ class PruebasAceptacionSkillInmobiliario(unittest.TestCase):
         self.assertEqual(len(ctl_res["hipotecas_vigentes"]), 0)  # La anotación 2 fue cancelada en la 3
         self.assertTrue(any("BANCO ANDINO" in p for p in ctl_res["propietarios_actuales"]))
 
+    def test_compatibilidad_claude_gemini_codex_e_instalador(self) -> None:
+        """Verifica manifiestos nativos de Claude y Gemini, instalador multiagente y paquete ZIP para Claude."""
+        claude_manifest = json.loads((SKILL_DIR / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(claude_manifest["name"], "compra-inmobiliaria-colombia")
+        self.assertEqual(claude_manifest["license"], "MIT")
+
+        gemini_manifest = json.loads((SKILL_DIR / "gemini-extension.json").read_text(encoding="utf-8"))
+        self.assertEqual(gemini_manifest["name"], "compra-inmobiliaria-colombia")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_home = Path(tmpdir) / "home"
+            fake_home.mkdir()
+            installer = SKILL_DIR / "scripts" / "install.py"
+
+            # Instalar en todos los agentes soportados
+            proc = subprocess.run(
+                [sys.executable, str(installer), "--agent", "all", "--home", str(fake_home)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            for rel in (
+                ".claude/skills/compra-inmobiliaria-colombia/SKILL.md",
+                ".gemini/skills/compra-inmobiliaria-colombia/SKILL.md",
+                ".gemini/config/skills/compra-inmobiliaria-colombia/SKILL.md",
+                ".codex/skills/compra-inmobiliaria-colombia/SKILL.md",
+                ".agents/skills/compra-inmobiliaria-colombia/SKILL.md",
+            ):
+                self.assertTrue((fake_home / rel).is_file(), f"Falta archivo instalado: {rel}")
+
+            # Reinstalación segura con --force
+            proc_force = subprocess.run(
+                [sys.executable, str(installer), "--agent", "claude", "--home", str(fake_home), "--force"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc_force.returncode, 0, msg=proc_force.stdout + proc_force.stderr)
+
+            # Empaquetado ZIP para Claude.ai / Claude Desktop
+            zip_out = Path(tmpdir) / "claude-skill.zip"
+            proc_zip = subprocess.run(
+                [sys.executable, str(installer), "--package-claude-zip", str(zip_out)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc_zip.returncode, 0, msg=proc_zip.stdout + proc_zip.stderr)
+            self.assertTrue(zip_out.is_file())
+            import zipfile as _zf
+            with _zf.ZipFile(zip_out, "r") as zf:
+                nombres = zf.namelist()
+            self.assertIn("compra-inmobiliaria-colombia/SKILL.md", nombres)
+            self.assertFalse(any(n.startswith("compra-inmobiliaria-colombia/.git/") for n in nombres))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

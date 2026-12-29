@@ -3,47 +3,65 @@
 [![Acceptance Tests](https://github.com/Juan8721/compra-inmobiliaria-colombia/actions/workflows/tests.yml/badge.svg)](https://github.com/Juan8721/compra-inmobiliaria-colombia/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Skill modular, auditable y sin dependencias externas obligatorias (**Python 3.10+ estándar**) para **Codex**, **Google Antigravity** y **Claude Code**, diseñado exclusivamente desde la **perspectiva del comprador** en Colombia.
+Skill portable, modular y sin dependencias externas obligatorias (**Python 3.10+ estándar** en **macOS, Linux y Windows**) compatible con **Claude** (Claude Code, Claude Desktop y Claude.ai), **Gemini** (Gemini CLI y Google Antigravity) y **OpenAI Codex**.
 
-Acompaña todo el ciclo de una compra inmobiliaria (vivienda urbana, casas campestres o de descanso, propiedad horizontal, lotes, compraventa ordinaria, hipoteca vigente o **leasing habitacional**):
+Diseñado para cualquier comprador en Colombia (persona individual, pareja, familia o inversionistas) que quiera evaluar, negociar, auditar documentos y cerrar —o descartar a tiempo— la compra de un inmueble urbano, campestre, en propiedad horizontal, con hipoteca vigente, con **leasing habitacional** o de contado:
 
 1. **Evaluación comercial rigurosa ("Regla Cero" de áreas):** Concilia áreas comerciales, escrituradas/RPH y discriminadas en folio de matrícula antes de valorar `$/m²` o aceptar compra como *cuerpo cierto* (art. 1889 C.C.), separa precios publicados de cierres verificados y calcula el Costo Total de Propiedad (TCO).
-2. **Auditoría documental y jurídica colombiana:** Extrae localmente documentos (`PDF`, `DOCX`, `XLSX`, `HTML`, `TXT` y OCR local en macOS con `PDFKit`/`Vision`), parsea Certificados de Tradición y Libertad (SNR), cruza códigos catastrales y prediales, audita las 11 etapas de un leasing habitacional (Decreto 2555 de 2010) y verifica los 29 puntos críticos de la promesa de compraventa (art. 89 Ley 153 de 1887 y arts. 1859–1862 C.C.).
+2. **Auditoría documental y jurídica colombiana:** Extrae localmente documentos (`PDF`, `DOCX`, `XLSX`, `HTML`, `TXT`), parsea Certificados de Tradición y Libertad (SNR), cruza códigos catastrales y prediales, audita las 11 etapas de un leasing habitacional (Decreto 2555 de 2010) y verifica los 29 puntos críticos de la promesa de compraventa (art. 89 Ley 153 de 1887 y arts. 1859–1862 C.C.).
 3. **Planeación financiera, control de exposición y negociación disciplinada:** Separa patrimonio bruto de liquidez neta desplegable por fecha (validando reglas tributarias de FPV/AFC Dec. 1625/2016, cesantías Dec. 1072/2015 y mobiliario autónomo), mide capital expuesto antes de entrega y antes de registro con semáforo de 5 niveles **sin compensación de riesgos**, calcula días hábiles colombianos (Ley 51 de 1983 — Ley Emiliani), detecta cambios sobre acuerdos previos y protege la privacidad patrimonial en mensajes a vendedores.
 
 > **Aviso legal:** Esta herramienta es un asistente técnico y analítico del comprador. Complementa —nunca sustituye— el estudio de títulos ni la asesoría profesional de un abogado o abogada inmobiliaria matriculada en Colombia.
 
 ---
 
-## Instalación
+## Instalación en Claude, Gemini, Antigravity y Codex
 
-Requiere únicamente **Python 3.10+** (cero paquetes de `pip`):
+### Método recomendado (1 comando para todos los agentes — macOS, Linux y Windows)
 
-### Opción 1: Codex (`~/.codex/skills`)
+Requiere únicamente **Python 3.10+** *(en Windows usa `python` o `py -3` si `python3` no está en `PATH`)*:
+
 ```bash
-git clone https://github.com/Juan8721/compra-inmobiliaria-colombia.git \
-  "${CODEX_HOME:-$HOME/.codex}/skills/compra-inmobiliaria-colombia"
-```
-O mediante el instalador oficial `$skill-installer` de Codex:
-```bash
-python3 "${CODEX_HOME:-$HOME/.codex}/skills/.system/skill-installer/scripts/install-skill-from-github.py" \
-  --repo Juan8721/compra-inmobiliaria-colombia --path . --name compra-inmobiliaria-colombia
+git clone https://github.com/Juan8721/compra-inmobiliaria-colombia.git
+cd compra-inmobiliaria-colombia
+python3 scripts/install.py --agent all --force
 ```
 
-### Opción 2: Estándar Agent Skills / Antigravity / Claude Code
-```bash
-# Estándar Agent Skills (~/.agents/skills)
-git clone https://github.com/Juan8721/compra-inmobiliaria-colombia.git \
-  ~/.agents/skills/compra-inmobiliaria-colombia
+También puedes instalar solo en el agente que utilices pasando `--agent claude`, `--agent gemini`, `--agent antigravity`, `--agent codex` o `--agent agents`:
 
-# Google Antigravity (~/.gemini/config/skills)
-git clone https://github.com/Juan8721/compra-inmobiliaria-colombia.git \
-  ~/.gemini/config/skills/compra-inmobiliaria-colombia
+| Plataforma / Agente | Ruta instalada por `install.py` | Cómo invocarlo |
+| :--- | :--- | :--- |
+| **Claude Code** | `~/.claude/skills/compra-inmobiliaria-colombia/` | `/compra-inmobiliaria-colombia` o preguntando naturalmente |
+| **Gemini CLI** | `~/.gemini/skills/compra-inmobiliaria-colombia/` | Automático o vía `gemini skills` / `gemini extensions` |
+| **Google Antigravity** | `~/.gemini/config/skills/compra-inmobiliaria-colombia/` | Automático al pedir evaluar/revisar un inmueble en Colombia |
+| **OpenAI Codex** | `~/.codex/skills/compra-inmobiliaria-colombia/` | `$compra-inmobiliaria-colombia` o preguntando naturalmente |
+| **Estándar Agent Skills** *(Cursor, Windsurf, etc.)* | `~/.agents/skills/compra-inmobiliaria-colombia/` | Descubrimiento estándar Agent Skills |
 
-# Claude Code (~/.claude/skills)
-git clone https://github.com/Juan8721/compra-inmobiliaria-colombia.git \
-  ~/.claude/skills/compra-inmobiliaria-colombia
-```
+### Métodos nativos por plataforma
+
+#### Claude (Claude Code, Claude Desktop y Claude.ai)
+- **Claude Code:** ejecuta `python3 scripts/install.py --agent claude --force` (también incluye manifiesto nativo en `.claude-plugin/plugin.json`).
+- **Claude.ai / Claude Desktop (sin terminal):** descarga el archivo **`compra-inmobiliaria-colombia-claude-skill.zip`** desde la sección [Releases](https://github.com/Juan8721/compra-inmobiliaria-colombia/releases/latest) (o genéralo tú mismo con `python3 scripts/install.py --package-claude-zip compra-inmobiliaria-colombia-claude-skill.zip`) y súbelo en **Settings → Capabilities → Skills** (o adjunta `SKILL.md` y las guías de `references/` en un *Claude Project*).
+
+#### Gemini (Gemini CLI y Google Antigravity)
+- **Gemini CLI (instalación directa desde GitHub):**
+  ```bash
+  gemini skills install https://github.com/Juan8721/compra-inmobiliaria-colombia
+  ```
+  También es compatible como extensión nativa (`gemini-extension.json`):
+  ```bash
+  gemini extensions install https://github.com/Juan8721/compra-inmobiliaria-colombia
+  ```
+- **Google Antigravity:** ejecuta `python3 scripts/install.py --agent antigravity --force`.
+- **Gemini Web (Gems):** crea un *Gem* personalizado pegando el contenido de `SKILL.md` como instrucciones y adjuntando las guías de `references/` que necesites.
+
+#### OpenAI Codex
+- Con `$skill-installer`:
+  ```bash
+  python3 "${CODEX_HOME:-$HOME/.codex}/skills/.system/skill-installer/scripts/install-skill-from-github.py" \
+    --repo Juan8721/compra-inmobiliaria-colombia --path . --name compra-inmobiliaria-colombia
+  ```
+- O con `python3 scripts/install.py --agent codex --force`.
 
 ---
 
@@ -51,7 +69,10 @@ git clone https://github.com/Juan8721/compra-inmobiliaria-colombia.git \
 
 ```text
 compra-inmobiliaria-colombia/
-├── SKILL.md                                     # Punto de entrada conciso y enrutador progresivo
+├── SKILL.md                                     # Punto de entrada estándar (Claude, Gemini, Antigravity y Codex)
+├── .claude-plugin/
+│   └── plugin.json                              # Manifiesto nativo para Claude Code
+├── gemini-extension.json                        # Manifiesto nativo para Gemini CLI
 ├── agents/
 │   └── openai.yaml                              # Metadatos de interfaz y descubrimiento en Codex
 ├── references/                                  # 13 guías especializadas cargadas bajo demanda
@@ -68,7 +89,8 @@ compra-inmobiliaria-colombia/
 │   ├── normativa-colombiana.md                  # Fuentes oficiales .gov.co y taxonomía de 7 niveles
 │   ├── privacidad.md                            # Seguridad patrimonial, control humano y anti-inyección
 │   └── aprendizajes.md                          # Lecciones estructurales y protocolo gobernado de mejora
-├── scripts/                                     # Motores deterministas (Python 3.10+ estándar)
+├── scripts/                                     # Motores deterministas (Python 3.10+ estándar, macOS/Linux/Windows)
+│   ├── install.py                               # Instalador multiagente y empaquetador ZIP para Claude
 │   ├── calcular_dias_habiles.py                 # Festivos Colombia (Ley 51/1983) y auditor de plazos
 │   ├── calcular_exposicion.py                   # Exposición COP/% antes de entrega y dominio + semáforo
 │   ├── calcular_desembolsos.py                  # Recálculo de tramos, validación de fondos y escenarios
@@ -79,7 +101,7 @@ compra-inmobiliaria-colombia/
 │   ├── plantillas/                              # 10 plantillas operativas listas para copiar por inmueble
 │   └── ejemplos-anonimizados/                   # Casos sintéticos 100 % libres de PII para pruebas
 ├── tests/
-│   └── test_aceptacion_14_pruebas.py            # Suite automatizada de las 14 pruebas de aceptación
+│   └── test_aceptacion_14_pruebas.py            # Suite automatizada (Ubuntu, macOS y Windows)
 ├── docs/
 │   ├── MANUAL_DE_USO.md                         # Manual completo y guía rápida en español
 │   ├── DEPENDENCIAS_Y_LICENCIAS.md              # Inventario técnico, repositorios auditados y licencias
@@ -104,7 +126,7 @@ compra-inmobiliaria-colombia/
 
 ## Validación y Pruebas
 
-Ejecuta la suite completa de 14 pruebas de aceptación con datos sintéticos:
+Ejecuta la suite completa (14 pruebas de aceptación + verificación de instalador multiagente y manifiestos):
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_aceptacion_14_pruebas.py

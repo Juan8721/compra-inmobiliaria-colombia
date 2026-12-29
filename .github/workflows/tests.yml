@@ -9,12 +9,12 @@ on:
 
 jobs:
   test:
-    name: 14 Acceptance Tests (${{ matrix.os }})
+    name: Acceptance & Multi-Agent Installer (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,7 +24,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run 14 acceptance tests (zero external dependencies)
+      - name: Run 14 acceptance tests + multi-agent compatibility checks
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 tests/test_aceptacion_14_pruebas.py
+          PYTHONUTF8: "1"
+        run: python tests/test_aceptacion_14_pruebas.py

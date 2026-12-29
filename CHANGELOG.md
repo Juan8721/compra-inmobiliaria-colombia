@@ -2,6 +2,21 @@
 
 Todos los cambios relevantes del skill `compra-inmobiliaria-colombia` se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.1.0] — 2026-12-29
+
+### Añadido
+- **Compatibilidad universal con Claude, Gemini, Google Antigravity y OpenAI Codex:**
+  - Manifiesto nativo de Claude Code (`.claude-plugin/plugin.json`).
+  - Manifiesto nativo de Gemini CLI (`gemini-extension.json`).
+  - Instalador multiagente y multiplataforma `scripts/install.py` (`--agent all|claude|gemini|antigravity|codex|agents`) con instalación atómica segura y opción `--package-claude-zip` para generar un `.zip` listo para subir a Claude.ai / Claude Desktop.
+- **Soporte completo en Windows, Linux y macOS:**
+  - Reconfiguración automática `UTF-8` de salida estándar en todos los scripts para evitar errores `cp1252` con tildes y semáforos emoji en consolas Windows.
+  - Cadena de extracción local multiplataforma en `scripts/validar_consistencia.py` (`pypdf` / `PyMuPDF` opcionales → `PDFKit` + `Vision OCR` en macOS → `pdftotext` / `tesseract` → respaldo multimodal nativo del agente).
+  - Matriz de CI en GitHub Actions ampliada a `ubuntu-latest`, `macos-latest` y `windows-latest`, incluyendo pruebas del instalador multiagente y del empaquetador ZIP.
+
+### Cambiado
+- `SKILL.md` y `README.md` adaptados para cualquier comprador en Colombia (persona individual, pareja, familia o inversionistas) y cualquier plataforma compatible con Agent Skills.
+
 ## [1.0.0] — 2026-12-25
 
 ### Añadido

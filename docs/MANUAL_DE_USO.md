@@ -1,14 +1,14 @@
 # Manual de Uso y Guía Rápida — `compra-inmobiliaria-colombia`
 
-Este manual explica cómo utilizar el skill `compra-inmobiliaria-colombia` en el día a día para evaluar, negociar, auditar y cerrar (o descartar a tiempo) compras de propiedades inmobiliarias en Colombia.
+Este manual explica cómo utilizar el skill `compra-inmobiliaria-colombia` en **Claude** (Claude Code, Claude Desktop/Web), **Gemini** (Gemini CLI, Google Antigravity) u **OpenAI Codex** para evaluar, negociar, auditar y cerrar (o descartar a tiempo) compras de propiedades inmobiliarias en Colombia.
 
 ---
 
 ## 1. Guía Rápida (5 Pasos para Cada Nueva Propiedad)
 
 1. **Abrir expediente aislado (antes de visitar o negociar):**
-   Pide a Codex:
-   > *"Usa `$compra-inmobiliaria-colombia` para abrir el expediente de la propiedad [Nombre] en [Ruta local], modalidad [ordinaria / leasing / hipoteca], registrar esta publicación y prepararme las preguntas para la visita."*
+   Pide a tu agente (Claude, Gemini, Antigravity o Codex):
+   > *"Usa `compra-inmobiliaria-colombia` para abrir el expediente de la propiedad [Nombre] en [Ruta local], modalidad [ordinaria / leasing / hipoteca], registrar esta publicación y prepararme las preguntas para la visita."*
 2. **Conciliar áreas y documentos antes de hablar de precio final ("Regla Cero"):**
    Guarda el Certificado de Tradición y Libertad (CTL), escritura, reglamento PH y predial en `02. Documentos del inmueble/` y `03. Propiedad horizontal/`, y pide:
    > *"Analiza los documentos de la carpeta de esta propiedad, concilia áreas y códigos catastrales, y dime el precio real por m² en cada área reportada."*
@@ -51,7 +51,7 @@ Este manual explica cómo utilizar el skill `compra-inmobiliaria-colombia` en el
 
 ## 3. Ejecución Directa de los Scripts desde Terminal (Opcional)
 
-Todos los scripts funcionan con **Python 3.10+ estándar** sin instalar paquetes adicionales. Desde la carpeta del skill (`~/.codex/skills/compra-inmobiliaria-colombia`):
+Todos los scripts funcionan con **Python 3.10+ estándar** sin instalar paquetes adicionales (en Windows usa `python` o `py -3` si `python3` no está en `PATH`). Desde la carpeta donde instalaste el skill:
 
 ```bash
 # 1. Calcular días hábiles y verificar fecha escrita en contrato
