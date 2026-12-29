@@ -265,7 +265,18 @@ def _parse_date(valor: str) -> dt.date:
     return dt.date.fromisoformat(valor.strip())
 
 
+def _reconfigure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _reconfigure_stdio()
     parser = argparse.ArgumentParser(
         description="Calcula días hábiles en Colombia (Ley 51 de 1983) y detecta contradicciones contractuales."
     )

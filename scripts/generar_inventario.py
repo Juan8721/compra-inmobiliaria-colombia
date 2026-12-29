@@ -378,7 +378,18 @@ def generar_cierre_y_retrospectiva(destino: str | Path, datos_cierre: Dict[str, 
     }
 
 
+def _reconfigure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _reconfigure_stdio()
     parser = argparse.ArgumentParser(
         description="Inicia expedientes de 13 carpetas, audita inventario SHA-256 y genera cierre y retrospectiva."
     )

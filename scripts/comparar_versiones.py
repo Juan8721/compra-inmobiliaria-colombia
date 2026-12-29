@@ -430,7 +430,18 @@ def comparar_propuestas_negociacion(datos: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _reconfigure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _reconfigure_stdio()
     parser = argparse.ArgumentParser(
         description="Compara dos versiones de promesa de compraventa o dos propuestas de negociación."
     )

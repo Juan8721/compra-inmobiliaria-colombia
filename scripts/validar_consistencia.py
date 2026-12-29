@@ -156,7 +156,34 @@ def extraer_texto_local(ruta_archivo: str | Path) -> str:
     if ext == ".xlsx":
         return _extraer_xlsx(ruta)
     if ext in (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".heic", ".tif", ".tiff"):
-        swift_bin = shutil.which("swift")
+        # 1. En PDF, intentar librerías Python opcionales si están instaladas (multiplataforma)
+        if ext == ".pdf":
+            try:
+                import pypdf  # type: ignore
+
+                lector = pypdf.PdfReader(str(ruta))
+                paginas = [
+                    f"[PAGINA {i + 1}]\n{(p.extract_text() or '').strip()}"
+                    for i, p in enumerate(lector.pages)
+                ]
+                texto_pypdf = "\n".join(paginas).strip()
+                if len(re.sub(r"\[PAGINA \d+\]|\s+", "", texto_pypdf)) >= 40:
+                    return texto_pypdf
+            except Exception:
+                pass
+            try:
+                import fitz  # type: ignore  # PyMuPDF
+
+                with fitz.open(str(ruta)) as doc:
+                    paginas = [f"[PAGINA {i + 1}]\n{page.get_text().strip()}" for i, page in enumerate(doc)]
+                texto_fitz = "\n".join(paginas).strip()
+                if len(re.sub(r"\[PAGINA \d+\]|\s+", "", texto_fitz)) >= 40:
+                    return texto_fitz
+            except Exception:
+                pass
+
+        # 2. En macOS, usar PDFKit + Vision OCR nativo (sin dependencias externas)
+        swift_bin = shutil.which("swift") if sys.platform == "darwin" else None
         if swift_bin:
             proc = subprocess.run(
                 [swift_bin, "-e", SWIFT_EXTRACTOR, str(ruta)],
@@ -166,6 +193,8 @@ def extraer_texto_local(ruta_archivo: str | Path) -> str:
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 return proc.stdout
+
+        # 3. En Linux/Windows/macOS, usar pdftotext (Poppler) o tesseract si están instalados
         if ext == ".pdf" and shutil.which("pdftotext"):
             proc = subprocess.run(
                 ["pdftotext", "-layout", str(ruta), "-"],
@@ -175,8 +204,20 @@ def extraer_texto_local(ruta_archivo: str | Path) -> str:
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 return proc.stdout
+        if ext != ".pdf" and shutil.which("tesseract"):
+            proc = subprocess.run(
+                ["tesseract", str(ruta), "stdout", "-l", "spa"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout
+
         raise RuntimeError(
-            f"No fue posible extraer localmente '{ruta.name}'. Verifique soporte PDFKit/Vision (macOS) o pdftotext."
+            f"No fue posible extraer texto localmente de '{ruta.name}'. "
+            "En Claude, Gemini o Codex puede leer el PDF/imagen directamente con la herramienta multimodal "
+            "nativa del agente, o instalar pypdf/poppler (pdftotext) en Linux/Windows."
         )
     if shutil.which("textutil") and ext in (".doc", ".rtf"):
         proc = subprocess.run(
@@ -708,7 +749,18 @@ def validar_privacidad_mensaje(
     }
 
 
+def _reconfigure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _reconfigure_stdio()
     parser = argparse.ArgumentParser(
         description="Valida consistencia documental, parsea CTL, audita certificados de leasing y filtra privacidad."
     )
