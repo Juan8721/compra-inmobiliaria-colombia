@@ -20,23 +20,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from calcular_exposicion import a_decimal, evaluar_exposicion, formatear_cop, formatear_pct
 from validar_consistencia import extraer_texto_local
 
-ORDEN_CLAUSULAS = [
-    "COMPARECENCIA",
-    "PRIMERA",
-    "SEGUNDA",
-    "TERCERA",
-    "CUARTA",
-    "QUINTA",
-    "SEXTA",
-    "SEPTIMA",
-    "OCTAVA",
-    "NOVENA",
-    "DECIMA",
-    "DECIMA PRIMERA",
-    "DECIMA SEGUNDA",
-    "FIRMAS",
-]
-
 ERRORES_ORTOGRAFICOS_CONOCIDOS = [
     (r"\bcaada\b", "Error tipográfico en estado civil ('caada').", "Corregir por 'casada' y verificar soporte vigente de estado civil."),
     (r"[A-Za-zÁÉÍÓÚáéíóúñÑ]+_(?=\s|,|\.)", "Guion bajo residual pegado a palabra.", "Eliminar el carácter '_' residual."),
@@ -59,8 +42,10 @@ def segmentar_contrato(texto: str) -> Dict[str, Dict[str, Any]]:
     clausula_actual = "COMPARECENCIA"
     bloques[clausula_actual] = {"pagina": 1, "lineas": []}
 
+    ordinal = r"(?:PRIMERA|SEGUNDA|TERCERA|CUARTA|QUINTA|SEXTA|S[ÉE]PTIMA|OCTAVA|NOVENA)"
     patron_clausula = re.compile(
-        r"^(PRIMERA|SEGUNDA|TERCERA|CUARTA|QUINTA|SEXTA|S[ÉE]PTIMA|OCTAVA|NOVENA|D[ÉE]CIMA(?:\s+PRIMERA|\s+SEGUNDA)?)\s*[:.]",
+        rf"^(?:CL[ÁA]USULA\s+)?({ordinal}|(?:D[ÉE]CIMA|VIG[ÉE]SIMA|TRIG[ÉE]SIMA)(?:\s*{ordinal})?"
+        r"|UND[ÉE]CIMA|DUOD[ÉE]CIMA|\d{1,3}|[IVX]+)\s*(?:[:.)–—-](?!\d))",
         re.I,
     )
     patron_pagina = re.compile(r"^\[PAGINA\s+([0-9]+)\]$|^\s*([0-9]{1,2})\s*$")
@@ -79,10 +64,15 @@ def segmentar_contrato(texto: str) -> Dict[str, Dict[str, Any]]:
                 clausula_actual = "FIRMAS"
                 bloques.setdefault(clausula_actual, {"pagina": pagina_actual, "lineas": []})
 
-        mc = patron_clausula.match(ls)
+        mc = patron_clausula.match(ls.lstrip("#* "))
         if mc:
             clausula_actual = _normalizar_titulo_clausula(mc.group(1))
-            bloques.setdefault(clausula_actual, {"pagina": pagina_actual, "lineas": []})
+            base = clausula_actual
+            repeticion = 1
+            while clausula_actual in bloques:
+                repeticion += 1
+                clausula_actual = f"{base} ({repeticion})"
+            bloques[clausula_actual] = {"pagina": pagina_actual, "lineas": []}
 
         bloques[clausula_actual]["lineas"].append((pagina_actual, linea))
 
@@ -155,117 +145,85 @@ def auditar_y_comparar_contratos(texto_v1: str, texto_v2: str) -> Dict[str, Any]
     hallazgos: List[Dict[str, Any]] = []
     cambios_materiales_resumen: List[str] = []
 
-    # 1. Cambio en Entrega Material (PRUEBA 6)
-    c4_v1 = b1.get("CUARTA", {}).get("texto", "")
-    c4_v2 = b2.get("CUARTA", {})
-    txt_c4_v2 = c4_v2.get("texto", "")
-    modo_ent_v1 = _clasificar_entrega(c4_v1)
-    modo_ent_v2 = _clasificar_entrega(txt_c4_v2)
+    # Comparar el conjunto completo antes de aplicar las reglas de contenido.
+    diferencias = []
+    for clave in dict.fromkeys([*b1, *b2]):
+        origen, destino = b1.get(clave, {}), b2.get(clave, {})
+        anterior, actual = origen.get("texto", ""), destino.get("texto", "")
+        if anterior == actual:
+            continue
+        accion = "Adición" if not anterior else "Supresión" if not actual else "Modificación"
+        diferencia = {
+            "clausula": clave, "accion": accion,
+            "pagina_anterior": origen.get("pagina"), "pagina_actual": destino.get("pagina"),
+            "texto_anterior": anterior, "texto_actual": actual,
+        }
+        diferencias.append(diferencia)
+        if " ".join(anterior.split()) == " ".join(actual.split()):
+            diferencia["clasificacion"] = "Solo espacios o saltos de línea"
+            continue
+        antes = _sin_tildes(anterior.casefold())
+        despues = _sin_tildes(actual.casefold())
+        contexto = antes + "\n" + despues
+        tipo = "Cambio material"
+        riesgo = "🟠 Medio-alto"
+        asunto = "Contenido contractual"
+        detalle = "Revisar el texto anterior y el actual junto con sus anexos."
+        accion_sugerida = "Cotejar ambas versiones y confirmar el cambio por escrito antes de firmar."
+        pregunta = "¿Qué obligaciones incorpora, elimina o modifica esta redacción?"
 
-    if c4_v1 and txt_c4_v2 and (modo_ent_v1 != modo_ent_v2 or c4_v1 != txt_c4_v2):
-        extracto = txt_c4_v2.splitlines()[0][:200]
-        cambio_desc = (
-            f"Cambio material en entrega del inmueble: pasó de '{modo_ent_v1}' (V1) a '{modo_ent_v2}' (V2)."
-        )
-        cambios_materiales_resumen.append(cambio_desc)
-        riesgo_ent = "🔴 Alto" if modo_ent_v2 == "contra_firma_de_escritura_publica" and "80" in b2.get("TERCERA", {}).get("texto", "") else "🟠 Medio-alto"
-        hallazgos.append(
-            {
-                "pagina": c4_v2.get("pagina", 1),
-                "clausula": "CUARTA (Entrega material)",
-                "texto_actual": extracto,
-                "hallazgo": cambio_desc,
-                "tipo": "Cambio material",
-                "riesgo": riesgo_ent,
-                "correccion_sugerida": (
-                    "Sincronizar pagos, entrega material y corte de gastos: si la entrega ocurre en escritura, "
-                    "trasladar el abono intermedio y la asunción de gastos también a la escritura; si la entrega es anticipada, "
-                    "documentar autorización del banco y acta de entrega con inventario."
-                ),
-                "pregunta_abogada": "¿Qué protección jurídica tenemos sobre la posesión o sobre los anticipos si cambia la fecha de entrega material frente a los desembolsos?",
-            }
-        )
+        if re.search(r"\bentrega (?:real y )?material\b", contexto) and not re.search(
+            r"\b(precio|desembolsos|administracion|servicios|gastos)\b", contexto
+        ):
+            asunto = "Entrega material"
+            fase1, fase2 = _clasificar_entrega(anterior), _clasificar_entrega(actual)
+            detalle = f"Entrega de '{fase1}' (V1) a '{fase2}' (V2)." if fase1 != fase2 else "Cambió la redacción de la entrega."
+            accion_sugerida = "Sincronizar abonos, entrega material y gastos. Verificar el acta y las autorizaciones."
+            pregunta = "¿Qué garantía cubre los anticipos si la entrega se aplaza?"
+        elif re.search(r"\b(precio|pagos?|desembolsos?|saldo|retencion)\b|\$", contexto):
+            asunto = "Precio y pagos"
+            detalle = "Verificar montos, fechas, destinatarios, condiciones de giro y suma contra el precio."
+            retencion = r"(?:reten\w*|saldo|notificado).{0,150}registro"
+            if re.search(retencion, antes, re.S) and not re.search(retencion, despues, re.S):
+                detalle = "Ya no se identifica la retención o el saldo vinculado al registro en esta cláusula."
+            accion_sugerida = "Conciliar los giros y verificar el respaldo del dinero pagado antes del registro."
+            pregunta = "¿Cómo se protege lo pagado si se devuelve la escritura sin registrar?"
+        elif re.search(r"\b(arras|penal|penalidad|sancion)\b", contexto):
+            asunto = "Arras y penalidades"
+            detalle = "Revisar importe, causales de incumplimiento y condiciones de devolución."
+        elif re.search(r"\b(matricula|linderos|catastro|coeficiente|area|porcentajes?)\b", contexto):
+            asunto = "Identificación y participación"
+            detalle = "Cotejar las matrículas, áreas y participaciones con los títulos y los acuerdos."
+            riesgo = "🔴 Alto"
+        elif re.search(r"\b(administracion|predial|gastos|servicios)\b", contexto):
+            asunto = "Gastos y servicios"
+            detalle = "Revisar la fecha de corte y quién asume los gastos frente a la entrega efectiva."
+        elif re.search(r"\b(saneamiento|gravamenes|devolucion|inadmi[sjc]ion)\b", contexto):
+            asunto = "Saneamiento y gravámenes"
+            detalle = "Revisar excepciones, plazos de subsanación y restitución de recursos."
+        elif re.search(r"\b(escritura|notaria|plazo|fecha|garantia)\b|\d", contexto):
+            asunto = "Datos, plazos o garantías"
+            detalle = "Verificar cada cifra, fecha y condición contra los demás soportes."
+        elif anterior and actual:
+            tipo = "Pendiente de clasificación"
+            riesgo = "⚪ Información insuficiente"
 
-    # 2. Cambios en Precio, Desembolsos y Retención hasta Registro (Cláusula Tercera)
-    c3_v1 = b1.get("TERCERA", {}).get("texto", "")
-    c3_v2_obj = b2.get("TERCERA", {})
-    c3_v2 = c3_v2_obj.get("texto", "")
-    if c3_v1 and c3_v2 and c3_v1 != c3_v2:
-        tenia_retencion_registro = "3.4." in c3_v1 or "notificado el registro de la escritura" in c3_v1.lower()
-        mantiene_retencion_registro = "3.4." in c3_v2 or "notificado el registro de la escritura" in c3_v2.lower()
-        if tenia_retencion_registro and not mantiene_retencion_registro:
-            msg = "Se eliminó el saldo retenido hasta el registro efectivo de la escritura en la ORIP (100 % se paga antes o al firmar escritura)."
-            cambios_materiales_resumen.append(msg)
-            hallazgos.append(
-                {
-                    "pagina": c3_v2_obj.get("pagina", 3),
-                    "clausula": "TERCERA (Forma de pago / Registro)",
-                    "texto_actual": "Pago del 100 % completado al otorgamiento de la escritura sin retención post-registro.",
-                    "hallazgo": msg,
-                    "tipo": "Cambio material",
-                    "riesgo": "🟠 Medio-alto",
-                    "correccion_sugerida": "Mantener retención suficiente hasta inscripción definitiva en el CTL o blindar garantía ejecutable ante nota devolutiva.",
-                    "pregunta_abogada": "Al eliminar la retención de registro, ¿qué incentivo económico efectivo conserva el vendedor para subsanar una eventual nota devolutiva en la ORIP?",
-                }
-            )
-        if c3_v1 != c3_v2:
-            cambios_materiales_resumen.append("Modificación en montos, fechas o descripción del origen de recursos en la Cláusula Tercera.")
-            hallazgos.append(
-                {
-                    "pagina": c3_v2_obj.get("pagina", 3),
-                    "clausula": "TERCERA (Desembolsos y origen de recursos)",
-                    "texto_actual": c3_v2.splitlines()[0][:180],
-                    "hallazgo": "Se modificaron tramos de desembolso, fechas de pago o cuadro de origen de recursos respecto de la versión anterior.",
-                    "tipo": "Cambio material",
-                    "riesgo": "🟠 Medio-alto",
-                    "correccion_sugerida": "Verificar suma exacta = precio global, plazo operativo entre firma y giro de fondos, y que el mobiliario se pague solo con recursos de libre destinación.",
-                    "pregunta_abogada": "¿La redacción de medios de pago (cheque vs. transferencia) y origen de recursos coincide exactamente con los requisitos del fondo y del banco?",
-                }
-            )
+        diferencia["clasificacion"] = tipo
+        texto_hallazgo = f"{accion} en {clave}. {detalle}"
+        if tipo == "Cambio material":
+            cambios_materiales_resumen.append(texto_hallazgo)
+        hallazgos.append({
+            **diferencia,
+            "pagina": destino.get("pagina", origen.get("pagina", 1)),
+            "clausula": f"{clave} ({asunto})",
+            "hallazgo": texto_hallazgo,
+            "tipo": tipo,
+            "riesgo": riesgo,
+            "correccion_sugerida": accion_sugerida,
+            "pregunta_abogada": pregunta,
+        })
 
-    # 3. Cambios en corte de gastos / administración / predial (Cláusulas Sexta y Octava)
-    for cl_nombre in ("SEXTA", "OCTAVA"):
-        t1 = b1.get(cl_nombre, {}).get("texto", "")
-        obj2 = b2.get(cl_nombre, {})
-        t2 = obj2.get("texto", "")
-        if t1 and t2 and t1 != t2:
-            usa_fecha_fija = bool(re.search(r"a partir del 1 de enero|proporcionalmente", t2, re.I))
-            if usa_fecha_fija:
-                msg = f"En {cl_nombre} los gastos/impuestos pasan al comprador desde fecha fija o proporcional antes de garantizar entrega material."
-                cambios_materiales_resumen.append(msg)
-                hallazgos.append(
-                    {
-                        "pagina": obj2.get("pagina", 6),
-                        "clausula": f"{cl_nombre} (Corte de gastos e impuestos)",
-                        "texto_actual": t2.splitlines()[0][:190],
-                        "hallazgo": msg,
-                        "tipo": "Cambio material",
-                        "riesgo": "🟠 Medio-alto",
-                        "correccion_sugerida": "Atar el inicio de administración, predial y servicios exclusivamente a la fecha efectiva de entrega real y material con acta.",
-                        "pregunta_abogada": "¿Podemos condicionar el corte de predial y administración estrictamente al día de entrega material efectiva y no a una fecha calendario fija?",
-                    }
-                )
-
-    # 4. Cláusula de saneamiento registral / Afectación vivienda familiar agregadas o ausentes
-    c2_v1 = b1.get("SEGUNDA", {}).get("texto", "")
-    c2_v2_obj = b2.get("SEGUNDA", {})
-    c2_v2 = c2_v2_obj.get("texto", "")
-    if "inadmisión o devolución" in c2_v2.lower() and "inadmisión o devolución" not in c2_v1.lower():
-        cambios_materiales_resumen.append("Se incorporó parágrafo de saneamiento ante inadmisión registral en Cláusula Segunda.")
-        hallazgos.append(
-            {
-                "pagina": c2_v2_obj.get("pagina", 3),
-                "clausula": "SEGUNDA (Parágrafo saneamiento registral)",
-                "texto_actual": "Parágrafo. SANEAMIENTO ANTE INADMISIÓN REGISTRAL...",
-                "hallazgo": "Adición positiva de obligación sobreviviente de saneamiento ante nota devolutiva, aunque falta plazo perentorio y remedio si el rechazo es definitivo.",
-                "tipo": "Cambio material",
-                "riesgo": "🟡 Medio",
-                "correccion_sugerida": "Añadir plazo máximo de subsanación y restitución íntegra si la inadmisión registral resulta insubsanable.",
-                "pregunta_abogada": "¿Qué sucede con el dinero ya entregado y con la posesión si la ORIP rechaza definitivamente el registro por causa ajena a los compradores?",
-            }
-        )
-
-    # 5. Auditoría de errores formales, ortográficos, espacios en blanco e inconsistencias de nombres en AMBAS versiones (PRUEBA 9)
+    # Auditoría de errores formales, ortográficos, espacios en blanco e inconsistencias de nombres en AMBAS versiones (PRUEBA 9)
     for etiqueta_ver, bloques_ver in (("V1", b1), ("V2", b2)):
         for cl_key, info in bloques_ver.items():
             for num_pag, linea in info.get("lineas", []):
@@ -289,7 +247,7 @@ def auditar_y_comparar_contratos(texto_v1: str, texto_v2: str) -> Dict[str, Any]
                                 "riesgo": "🔴 Alto" if ("notaría" in linea.lower() and "____" in linea) else "🟡 Medio",
                                 "correccion_sugerida": corr,
                                 "pregunta_abogada": (
-                                    "¿Podemos dejar cerrada desde ya la Notaría, círculo, hora y cuenta bancaria verificada para evitar nulidad del art. 89 Ley 153/1887?"
+                                    "¿Qué datos faltan y permiten las condiciones pactadas determinar la época de celebración?"
                                     if "____" in m.group(0)
                                     else "Confirmar corrección literal contra cédula de ciudadanía."
                                 ),
@@ -311,11 +269,14 @@ def auditar_y_comparar_contratos(texto_v1: str, texto_v2: str) -> Dict[str, Any]
             )
 
     materiales = [h for h in hallazgos if h["tipo"] == "Cambio material"]
-    formales = [h for h in hallazgos if h["tipo"] != "Cambio material"]
+    formales = [h for h in hallazgos if h["tipo"] == "Error de escritura / formal"]
+    pendientes = [h for h in hallazgos if h["tipo"] == "Pendiente de clasificación"]
 
     return {
         "total_hallazgos": len(hallazgos),
         "total_cambios_materiales": len(materiales),
+        "total_pendientes_clasificacion": len(pendientes),
+        "diferencias_textuales": diferencias,
         "total_errores_formales_y_blancos": len(formales),
         "resumen_cambios_materiales": cambios_materiales_resumen,
         "hallazgos": hallazgos,
@@ -467,13 +428,14 @@ def main() -> int:
             print(
                 f"Hallazgos totales: {res['total_hallazgos']} "
                 f"(Cambios materiales: {res['total_cambios_materiales']} | "
-                f"Errores formales/blancos: {res['total_errores_formales_y_blancos']})\n"
+                f"Errores formales/blancos: {res['total_errores_formales_y_blancos']} | "
+                f"Por clasificar: {res['total_pendientes_clasificacion']})\n"
             )
-            print("Página | Cláusula | Texto actual | Hallazgo | Tipo | Riesgo | Corrección sugerida | Pregunta para la abogada")
-            print("--- | --- | --- | --- | --- | --- | --- | ---")
+            print("Página | Cláusula | Texto anterior | Texto actual | Hallazgo | Tipo | Riesgo | Corrección sugerida | Pregunta para la abogada")
+            print("--- | --- | --- | --- | --- | --- | --- | --- | ---")
             for h in res["hallazgos"]:
                 print(
-                    f"{h['pagina']} | {h['clausula']} | {h['texto_actual']} | {h['hallazgo']} | "
+                    f"{h['pagina']} | {h['clausula']} | {h.get('texto_anterior', '')} | {h['texto_actual']} | {h['hallazgo']} | "
                     f"{h['tipo']} | {h['riesgo']} | {h['correccion_sugerida']} | {h['pregunta_abogada']}"
                 )
         return 0

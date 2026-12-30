@@ -92,7 +92,7 @@ def _escribir_xlsx_minimo(filas: List[List[str]], destino_xlsx: Path) -> None:
         "</worksheet>"
     )
 
-    with zipfile.ZipFile(destino_xlsx, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(destino_xlsx, "x", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("[Content_Types].xml", content_types)
         zf.writestr("_rels/.rels", rels)
         zf.writestr("xl/workbook.xml", wb)
@@ -107,11 +107,23 @@ def iniciar_expediente_propiedad(
     es_propiedad_horizontal: bool = True,
 ) -> Dict[str, Any]:
     """
-    Crea la estructura de 13 carpetas de una nueva propiedad y una copia independiente
+    Crea la estructura de una nueva propiedad y una copia independiente
     de la Lista de Chequeo de 48 verificaciones (CSV, MD y XLSX).
     Si modalidad != 'leasing', marca automáticamente los controles de leasing como 'No aplica' (PRUEBA 12).
     """
     raiz = Path(destino).resolve()
+    resumen_dir = raiz / "00. Resumen ejecutivo"
+    csv_destino = resumen_dir / "lista-chequeo.csv"
+    xlsx_destino = resumen_dir / "lista-chequeo.xlsx"
+    md_destino = resumen_dir / "lista-chequeo.md"
+    copias = {
+        "ficha-oportunidad.md": raiz / "01. Publicación y evaluación comercial" / "ficha-oportunidad.md",
+        "hoja-terminos-comerciales.md": raiz / "06. Promesas y contratos" / "00-hoja-terminos-comerciales.md",
+    }
+    # Comprobar el conjunto completo antes de crear archivos en un expediente parcial.
+    for ruta in (csv_destino, xlsx_destino, md_destino, *copias.values()):
+        if ruta.exists() or ruta.is_symlink():
+            raise FileExistsError(f"Ya existe {ruta.name}. Use --modo auditar o elija otra carpeta.")
     raiz.mkdir(parents=True, exist_ok=True)
     for carpeta in CARPETAS_ESTANDAR_13:
         (raiz / carpeta).mkdir(parents=True, exist_ok=True)
@@ -138,12 +150,7 @@ def iniciar_expediente_propiedad(
                 fila["Notas y enlace al soporte"] = "No aplica: inmueble no sometido a régimen de Propiedad Horizontal."
             filas_out.append(fila)
 
-    resumen_dir = raiz / "00. Resumen ejecutivo"
-    csv_destino = resumen_dir / "lista-chequeo.csv"
-    xlsx_destino = resumen_dir / "lista-chequeo.xlsx"
-    md_destino = resumen_dir / "lista-chequeo.md"
-
-    with csv_destino.open("w", encoding="utf-8", newline="") as f:
+    with csv_destino.open("x", encoding="utf-8", newline="") as f:
         escritor = csv.DictWriter(f, fieldnames=campos)
         escritor.writeheader()
         escritor.writerows(filas_out)
@@ -172,17 +179,11 @@ def iniciar_expediente_propiedad(
             f"| {r['ID']} | {h_box} | {na_box} | {r['Etapa']} | {r['Qué revisar']} | "
             f"{r['Soporte o criterio de cierre']} | {r['Notas y enlace al soporte']} |"
         )
-    md_destino.write_text("\n".join(lineas_md) + "\n", encoding="utf-8")
-
-    # Copiar ficha de oportunidad y hoja de términos iniciales
-    shutil.copyfile(
-        plantillas / "ficha-oportunidad.md",
-        raiz / "01. Publicación y evaluación comercial" / "ficha-oportunidad.md",
-    )
-    shutil.copyfile(
-        plantillas / "hoja-terminos-comerciales.md",
-        raiz / "06. Promesas y contratos" / "00-hoja-terminos-comerciales.md",
-    )
+    with md_destino.open("x", encoding="utf-8") as salida:
+        salida.write("\n".join(lineas_md) + "\n")
+    for plantilla, ruta in copias.items():
+        with (plantillas / plantilla).open("rb") as origen, ruta.open("xb") as salida_binaria:
+            shutil.copyfileobj(origen, salida_binaria)
 
     return {
         "propiedad": nombre_propiedad,
@@ -270,13 +271,16 @@ def generar_cierre_y_retrospectiva(destino: str | Path, datos_cierre: Dict[str, 
     (sin modificar automáticamente las reglas permanentes del skill).
     """
     raiz = Path(destino).resolve()
-    if not (raiz / "13. Retrospectiva").exists():
+    if not raiz.exists() or not any(raiz.iterdir()):
         iniciar_expediente_propiedad(
             destino=raiz,
             nombre_propiedad=datos_cierre.get("nombre_propiedad", "Propiedad en evaluación"),
             modalidad=datos_cierre.get("modalidad", "ordinaria"),
             es_propiedad_horizontal=bool(datos_cierre.get("es_propiedad_horizontal", True)),
         )
+    else:
+        for carpeta in ("13. Retrospectiva", "00. Resumen ejecutivo"):
+            (raiz / carpeta).mkdir(exist_ok=True)
 
     nombre = datos_cierre.get("nombre_propiedad", "Propiedad")
     resultado = datos_cierre.get("resultado", "Desistimiento sin compra")
@@ -413,12 +417,15 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.modo == "iniciar":
-        res = iniciar_expediente_propiedad(
-            destino=args.destino,
-            nombre_propiedad=args.nombre,
-            modalidad=args.modalidad,
-            es_propiedad_horizontal=not args.sin_ph,
-        )
+        try:
+            res = iniciar_expediente_propiedad(
+                destino=args.destino,
+                nombre_propiedad=args.nombre,
+                modalidad=args.modalidad,
+                es_propiedad_horizontal=not args.sin_ph,
+            )
+        except FileExistsError as exc:
+            parser.error(str(exc))
     elif args.modo == "auditar":
         res = auditar_inventario_expediente(args.destino)
     else:

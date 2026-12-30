@@ -14,7 +14,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from calcular_exposicion import a_decimal, calcular_porcentaje, evaluar_exposicion, formatear_cop, formatear_pct
+from calcular_exposicion import (
+    a_decimal, calcular_porcentaje, evaluar_exposicion, formatear_cop, formatear_pct, normalizar_perfil,
+)
 
 
 def reestructurar_desembolsos(
@@ -110,7 +112,7 @@ def reestructurar_desembolsos(
 def calcular_costo_oportunidad(capital_adelantado: Any, tasa_ea_pct: Any, dias_espera: int) -> Decimal:
     """Rendimiento dejado de percibir por adelantar capital antes de recibir el inmueble."""
     cap = a_decimal(capital_adelantado)
-    tasa = float(a_decimal(tasa_ea_pct)) / 100.0
+    tasa = float(a_decimal(tasa_ea_pct, moneda=False)) / 100.0
     if cap <= 0 or tasa <= 0 or dias_espera <= 0:
         return Decimal("0")
     factor = ((1.0 + tasa) ** (dias_espera / 365.0)) - 1.0
@@ -125,9 +127,13 @@ def planificar_finanzas(datos: Dict[str, Any]) -> Dict[str, Any]:
     - Costos de adquisición, costo total del negocio y reserva restante.
     - Escenarios Favorable, Base y Conservador (con retrasos y fricciones).
     """
-    precio_inmueble = a_decimal(datos.get("precio_inmueble_cop", 0))
+    datos = normalizar_perfil(datos)
     precio_muebles = a_decimal(datos.get("precio_muebles_cop", 0))
+    precio_inmueble = (a_decimal(datos["precio_inmueble_cop"]) if "precio_inmueble_cop" in datos
+                       else a_decimal(datos.get("precio_total_cop", 0)) - precio_muebles)
     precio_total = precio_inmueble + precio_muebles
+    if min(precio_inmueble, precio_muebles) < 0 or a_decimal(datos.get("precio_total_cop", precio_total)) != precio_total:
+        raise ValueError("Los precios del inmueble y los muebles deben conciliar con el precio total.")
 
     # 1. Fuentes de recursos
     fuentes = datos.get("fuentes_recursos", [])
@@ -142,9 +148,9 @@ def planificar_finanzas(datos: Dict[str, Any]) -> Dict[str, Any]:
     detalle_fuentes: List[Dict[str, Any]] = []
     for f in fuentes:
         bruto = a_decimal(f.get("monto_bruto_cop", 0))
-        ret_base = a_decimal(f.get("retencion_estimada_pct", 0)) / Decimal("100")
+        ret_base = a_decimal(f.get("retencion_estimada_pct", 0), moneda=False) / Decimal("100")
         ret_estres = a_decimal(
-            f.get("retencion_contingente_estres_pct", f.get("retencion_estimada_pct", 0))
+            f.get("retencion_contingente_estres_pct", f.get("retencion_estimada_pct", 0)), moneda=False
         ) / Decimal("100")
         gmf = Decimal("0.004") if f.get("gmf_4x1000_aplicable", False) else Decimal("0")
 
@@ -211,6 +217,12 @@ def planificar_finanzas(datos: Dict[str, Any]) -> Dict[str, Any]:
     cronograma = None
     exposicion = None
     if pagos_base:
+        exposicion = evaluar_exposicion(datos)
+        if not exposicion["conciliacion_exacta_precio"]:
+            alertas_financieras.append(
+                "🔴 El cronograma original no coincide con el precio. Corrija la diferencia antes de redistribuir pagos."
+            )
+    if exposicion and exposicion["conciliacion_exacta_precio"]:
         cronograma = reestructurar_desembolsos(
             precio_inmueble=precio_inmueble,
             precio_muebles=precio_muebles,
@@ -233,7 +245,7 @@ def planificar_finanzas(datos: Dict[str, Any]) -> Dict[str, Any]:
         if exposicion
         else a_decimal(datos.get("capital_adelantado_sin_entrega_cop", 0))
     )
-    tasa_op = a_decimal(datos.get("tasa_costo_oportunidad_ea_pct", "9.5"))
+    tasa_op = a_decimal(datos.get("tasa_costo_oportunidad_ea_pct", "9.5"), moneda=False)
     dias_espera_base = int(datos.get("dias_espera_entrega_base", 65))
 
     costo_op_favorable = calcular_costo_oportunidad(cap_adelantado, tasa_op, max(0, dias_espera_base - 20))

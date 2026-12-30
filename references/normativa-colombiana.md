@@ -65,7 +65,7 @@ Referencia maestra de normas, entidades oficiales y reglas de citación para an�
   - Retención en la fuente del 1 % en enajenación de activos fijos de personas naturales: **artículo 398**.
   - Impuesto de registro departamental: **Ley 223 de 1995, artículos 226 a 236**.
   - Fuente oficial: http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario.html · https://normograma.dian.gov.co/dian/
-- **Decreto 1625 de 2016 (DUR Tributario, art. 1.2.4.1.33):** Requisitos para retiro de aportes voluntarios (FPV) y cuentas AFC para adquisición de vivienda sin retención contingente.
+- **Decreto 1625 de 2016 (DUR Tributario).** Para verificar las condiciones de retiro por adquisición de vivienda, consultar el artículo 1.2.4.1.33 para aportes voluntarios a fondos de pensiones y el 1.2.4.1.36 para cuentas AFC o AVC.
   - Fuente oficial: https://normograma.dian.gov.co/dian/compilacion/docs/decreto_1625_2016.htm
 - **Decreto 1072 de 2015 (DUR Sector Trabajo, arts. 2.2.1.3.1 y ss.):** Retiro parcial o total de cesantías para adquisición, construcción, mejora o liberación de gravámenes de vivienda.
   - Fuente oficial: https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173

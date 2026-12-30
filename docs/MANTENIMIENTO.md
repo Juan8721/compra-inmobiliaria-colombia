@@ -24,10 +24,10 @@ Recomendaciones para conservar la precisión jurídica, financiera y operativa d
 1. Al cerrar cada negocio (por compra o por desistimiento), genera la retrospectiva en `13. Retrospectiva/retrospectiva-cierre.md`.
 2. Revisa la sección **5.B (Propuestas de mejora para la Lista de Chequeo o el Skill Permanente)**.
 3. Cuando decidas aprobar una mejora:
-   - Pide a Codex: *"Aplica este aprendizaje aprobado a la plantilla de lista de chequeo y a `references/aprendizajes.md` de `$compra-inmobiliaria-colombia`, anonimizándolo por completo, incrementa la versión en `CHANGELOG.md` y ejecuta la suite de 14 pruebas."*
+   - Pide a Codex que incorpore el aprendizaje aprobado y anonimizado en la plantilla, actualice `references/aprendizajes.md`, documente el cambio en `CHANGELOG.md` y ejecute la suite completa.
 4. Ejecuta siempre la validación posterior a cualquier cambio:
    ```bash
-   python3 ~/.codex/skills/compra-inmobiliaria-colombia/tests/test_aceptacion_14_pruebas.py
+   python3 -B -m unittest discover -s tests -p "test_*.py" -v
    ```
 
 ---

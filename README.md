@@ -15,6 +15,19 @@ Diseñado para cualquier comprador en Colombia (persona individual, pareja, fami
 
 ---
 
+## Novedades de la versión 1.2.0
+
+El asistente distingue la falta de evidencia de un riesgo bajo. Si solo se conoce el precio, devuelve **Información insuficiente**. Si los pagos no cuadran, muestra el desfase antes de proponer un ajuste. La revisión de contratos conserva ambas versiones de cada cláusula modificada y la de leasing señala negaciones, condiciones y contradicciones.
+
+**Ejemplo de negociación.** En el [caso ficticio de leasing](assets/ejemplos-anonimizados/caso_anonimizado_leasing.json), trasladar el pago intermedio a la escritura cambia cuánto se adelanta antes de recibir el inmueble. El monto previo al registro permanece igual.
+
+| Propuesta | Antes de la entrega | Antes del registro |
+|---|---:|---:|
+| Original | $491.598.590 (80,26 %) | $612.500.000 (100 %) |
+| Con $80 millones trasladados a la escritura | $411.598.590 (67,20 %) | $612.500.000 (100 %) |
+
+Consulta los [cambios de uso y compatibilidad](docs/MANUAL_DE_USO.md) antes de actualizar un expediente. Los filtros de texto requieren validación humana.
+
 ## Instalación en Claude, Gemini, Antigravity y Codex
 
 ### Método recomendado (1 comando para todos los agentes — macOS, Linux y Windows)
@@ -101,7 +114,8 @@ compra-inmobiliaria-colombia/
 │   ├── plantillas/                              # 10 plantillas operativas listas para copiar por inmueble
 │   └── ejemplos-anonimizados/                   # Casos sintéticos 100 % libres de PII para pruebas
 ├── tests/
-│   └── test_aceptacion_14_pruebas.py            # Suite automatizada (Ubuntu, macOS y Windows)
+│   ├── test_aceptacion_14_pruebas.py            # Aceptación e instalador
+│   └── test_revision_inmobiliaria.py            # Regresiones, controles e integración
 ├── docs/
 │   ├── MANUAL_DE_USO.md                         # Manual completo y guía rápida en español
 │   ├── DEPENDENCIAS_Y_LICENCIAS.md              # Inventario técnico, repositorios auditados y licencias
@@ -126,10 +140,10 @@ compra-inmobiliaria-colombia/
 
 ## Validación y Pruebas
 
-Ejecuta la suite completa (14 pruebas de aceptación + verificación de instalador multiagente y manifiestos):
+La versión 1.2.0 incluye 50 pruebas. Ejecuta la suite completa desde la raíz del repositorio.
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 python3 tests/test_aceptacion_14_pruebas.py
+python3 -B -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 Consulta la documentación detallada en [docs/MANUAL_DE_USO.md](docs/MANUAL_DE_USO.md), [docs/DEPENDENCIAS_Y_LICENCIAS.md](docs/DEPENDENCIAS_Y_LICENCIAS.md) y [docs/INFORME_DE_PRUEBAS.md](docs/INFORME_DE_PRUEBAS.md).

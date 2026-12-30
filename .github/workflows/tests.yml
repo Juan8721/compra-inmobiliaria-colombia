@@ -9,23 +9,24 @@ on:
 
 jobs:
   test:
-    name: Acceptance & Multi-Agent Installer (${{ matrix.os }})
+    name: Pruebas (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.12"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
 
-      - name: Run 14 acceptance tests + multi-agent compatibility checks
+      - name: Run all tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUTF8: "1"
-        run: python tests/test_aceptacion_14_pruebas.py
+        run: python -B -m unittest discover -s tests -p "test_*.py" -v

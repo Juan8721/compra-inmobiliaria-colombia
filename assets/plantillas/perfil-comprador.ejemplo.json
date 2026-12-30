@@ -1,29 +1,29 @@
 {
-  "nota_privacidad": "Plantilla de ejemplo con valores ficticios. Copie este archivo dentro de la carpeta privada '09. Planeacion financiera privada/' de cada propiedad y nunca guarde saldos reales dentro del directorio del skill.",
+  "nota_privacidad": "Datos ficticios. Copie la plantilla en la carpeta privada 09 del expediente, reemplace las fuentes y complete los nombres antes de analizar. No guarde saldos reales en el directorio del skill.",
   "compradores": [
     {
       "id": "comprador_1",
       "rol": "Co-comprador 1",
-      "porcentaje_participacion": 50.0
+      "porcentaje": 50.0
     },
     {
       "id": "comprador_2",
       "rol": "Co-comprador 2",
-      "porcentaje_participacion": 50.0
+      "porcentaje": 50.0
     }
   ],
-  "criterios_riesgo_configurables": {
-    "nota": "Indicadores prudenciales configurables por la familia; NO son limites legales universales.",
+  "nota_umbrales": "Indicadores prudenciales configurables por la familia; no son límites legales universales.",
+  "umbrales": {
     "exposicion_sin_entrega_alerta_amarilla_pct": 15.0,
     "exposicion_sin_entrega_alerta_naranja_pct": 35.0,
     "exposicion_sin_entrega_alerta_roja_pct": 50.0,
     "exposicion_sin_dominio_alerta_naranja_pct": 50.0,
-    "exposicion_sin_dominio_alerta_roja_pct": 75.0,
-    "reserva_minima_post_cierre_cop": 15000000,
-    "retencion_recomendada_registro_min_cop": 10000000,
-    "tasa_costo_oportunidad_ea_pct": 9.5
+    "exposicion_sin_dominio_alerta_roja_pct": 75.0
   },
-  "fuentes_recursos_ejemplo": [
+  "reserva_minima_post_cierre_cop": 15000000,
+  "retencion_recomendada_registro_min_cop": 10000000,
+  "tasa_costo_oportunidad_ea_pct": 9.5,
+  "fuentes_recursos": [
     {
       "id": "ahorros_c1",
       "titular": "comprador_1",

@@ -17,13 +17,14 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from calcular_exposicion import a_decimal, formatear_cop, formatear_pct
+from calcular_exposicion import a_decimal, formatear_cop, formatear_pct, normalizar_perfil
 
 SWIFT_EXTRACTOR = r"""
 import Foundation
@@ -231,6 +232,11 @@ def extraer_texto_local(ruta_archivo: str | Path) -> str:
     return ruta.read_text(encoding="utf-8", errors="replace")
 
 
+def _normalizar_busqueda(texto: str) -> str:
+    """Conserva la ñ y no modifica la transcripción que se usa como evidencia."""
+    return unicodedata.normalize("NFC", texto).casefold().translate(str.maketrans("áéíóúü", "aeiouu"))
+
+
 def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
     """
     Parser limpio (clean-room) para Certificados de Tradición y Libertad expedidos por la SNR en Colombia.
@@ -240,7 +246,7 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
     limpio = re.sub(
         r"SUPERINTENDENCIA DE NOTARIADO Y REGISTRO(?: LA GUARDA DE LA FE PUBLICA)?[^\n]*",
         "",
-        texto,
+        unicodedata.normalize("NFC", texto),
     )
 
     def _buscar(patron: str, flags: int = re.I) -> Optional[str]:
@@ -251,20 +257,20 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
         r"Matr[íi]cula\s*Inmobiliaria[:\s]+([0-9]{3}-[0-9]+)"
     )
     estado_folio = _buscar(r"ESTADO\s+DEL\s+FOLIO:\s*([A-ZÁÉÍÓÚ]+)")
-    cod_catastral = _buscar(r"CODIGO\s+CATASTRAL:\s*([0-9A-Za-z]+?)(?:COD\s+CATASTRAL|\s|\n)")
+    cod_catastral = _buscar(r"C[ÓO]DIGO\s+CATASTRAL:\s*([0-9A-Za-z]+?)(?:C[ÓO]D\s+CATASTRAL|\s|$)")
     nupre = _buscar(r"NUPRE:\s*([0-9A-Za-z]+)")
-    circulo = _buscar(r"CIRCULO\s+REGISTRAL:\s*([^\n]+?)(?:DEPTO:|\n)")
-    matriz = _buscar(r"MATRICULA\s+ABIERTA\s+CON\s+BASE\s+EN[^\n]*\n\s*([0-9]{3}\s*-\s*[0-9]+)")
+    circulo = _buscar(r"C[ÍI]RCULO\s+REGISTRAL:\s*([^\n]+?)(?:DEPTO:|\n)")
+    matriz = _buscar(r"MATR[ÍI]CULA\s+ABIERTA\s+CON\s+BASE\s+EN[^\n]*\n\s*([0-9]{3}\s*-\s*[0-9]+)")
     if matriz:
         matriz = re.sub(r"\s+", "", matriz)
 
     # Cabida y áreas en descripción
     cabida_match = re.search(
-        r"DESCRIPCION:\s*CABIDA\s+Y\s+LINDEROS\s*(.*?)(?:AREA\s+Y\s+COEFICIENTE|COMPLEMENTACION:)",
+        r"DESCRIPCI[ÓO]N:\s*CABIDA\s+Y\s+LINDEROS\s*(.*?)(?:[ÁA]REA\s+Y\s+COEFICIENTE|COMPLEMENTACI[ÓO]N:)",
         limpio,
         re.S | re.I,
     )
-    cabida_txt = cabida_match.group(1).strip() if cabida_match else ""
+    cabida_txt = _normalizar_busqueda(cabida_match.group(1)) if cabida_match else ""
 
     area_lote = None
     m_lote = re.search(r"LOTE[^\n]{0,80}?AREA\s+DE\s+([0-9]+(?:[.,][0-9]+)?)\s*M(?:TS?\.?2|2)", cabida_txt, re.I)
@@ -286,9 +292,13 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
         coef = float(m_coef.group(1).replace(",", "."))
 
     # Anotaciones
+    encabezado = r"ANOTACI[ÓO]N\s*:\s*(?:Nro\.?|No\.?|N[°º])\s*"
+    total_impreso = _buscar(r"NRO\.?\s+TOTAL\s+DE\s+ANOTACIONES\s*:\s*\**\s*(\d+)")
+    declarado = int(total_impreso) if total_impreso is not None else None
     bloques_anot = list(
         re.finditer(
-            r"ANOTACION:\s*Nro\s*0*([0-9]+)\s+Fecha:\s*([0-9-]+)\s+Radicaci[óo]n:\s*([^\n]+)\n(.*?)(?=ANOTACION:\s*Nro|NRO\s+TOTAL\s+DE\s+ANOTACIONES|SALVEDADES:|FIN\s+DE\s+ESTE\s+DOCUMENTO|$)",
+            encabezado + r"(\d+)\s+Fecha:\s*([0-9/-]+)\s+Radicaci[óo]n:\s*([^\n]+)\n"
+            r"(.*?)(?=" + encabezado + r"|NRO\.?\s+TOTAL\s+DE\s+ANOTACIONES|SALVEDADES:|FIN\s+DE\s+ESTE\s+DOCUMENTO|$)",
             limpio,
             re.S | re.I,
         )
@@ -305,7 +315,7 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
 
         doc_m = re.search(r"Doc:\s*(.*?)(?:VALOR\s+ACTO:|\n)", cuerpo, re.I)
         val_m = re.search(r"VALOR\s+ACTO:\s*\$\s*([0-9.,]+)", cuerpo, re.I)
-        esp_m = re.search(r"ESPECIFICACION:\s*(.*?)(?:PERSONAS\s+QUE\s+INTERVIENEN|\n)", cuerpo, re.S | re.I)
+        esp_m = re.search(r"ESPECIFICACI[ÓO]N:\s*(.*?)(?:PERSONAS\s+QUE\s+INTERVIENEN|\n|$)", cuerpo, re.S | re.I)
         especificacion = re.sub(r"\s+", " ", esp_m.group(1)).strip() if esp_m else ""
 
         titulares_x: List[str] = []
@@ -319,7 +329,8 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
                 if re.search(r"(?:\bI\s*$|CC#?\s*[0-9]+\s*I\b)", ls):
                     falsa_tradicion_i.append(ls)
 
-        es_cancelacion = "CANCELACION" in especificacion.upper() or "DESAFECTAC" in especificacion.upper()
+        esp_up = _normalizar_busqueda(especificacion).upper()
+        es_cancelacion = "CANCELACION" in esp_up or "DESAFECTAC" in esp_up
         cancela_nro = None
         if es_cancelacion:
             mc = re.search(r"ANOTACI[ÓO]N\s*N[°ºo.]*\s*0*([0-9]+)", especificacion, re.I)
@@ -327,7 +338,6 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
                 cancela_nro = int(mc.group(1))
                 canceladas[cancela_nro] = nro
 
-        esp_up = especificacion.upper()
         anotaciones.append(
             {
                 "numero": nro,
@@ -340,10 +350,10 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
                 "falsa_tradicion_i": falsa_tradicion_i,
                 "es_modo_adquisicion": "MODO DE ADQUISICION" in esp_up or "COMPRAVENTA" in esp_up or "TRANSFERENCIA DE DOMINIO" in esp_up,
                 "es_hipoteca": "HIPOTECA" in esp_up and not es_cancelacion,
-                "es_embargo_o_cautelar": any(k in esp_up for k in ("EMBARGO", "DEMANDA", "CAUTELAR", "PROHIBICION")),
+                "es_embargo_o_cautelar": not es_cancelacion and any(k in esp_up for k in ("EMBARGO", "DEMANDA", "CAUTELAR", "PROHIBICION")),
                 "es_servidumbre": "SERVIDUMBRE" in esp_up and not es_cancelacion,
                 "es_propiedad_horizontal": "PROPIEDAD HORIZONTAL" in esp_up,
-                "es_afectacion_o_patrimonio": any(k in esp_up for k in ("VIVIENDA FAMILIAR", "PATRIMONIO DE FAMILIA")),
+                "es_afectacion_o_patrimonio": not es_cancelacion and any(k in esp_up for k in ("VIVIENDA FAMILIAR", "PATRIMONIO DE FAMILIA")),
                 "es_cancelacion": es_cancelacion,
                 "cancela_anotacion": cancela_nro,
             }
@@ -359,7 +369,16 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
     embargos_vigentes = [a for a in anotaciones if a["es_embargo_o_cautelar"] and a["numero"] not in canceladas]
     servidumbres_vigentes = [a for a in anotaciones if a["es_servidumbre"] and a["numero"] not in canceladas]
     afectaciones_vigentes = [a for a in anotaciones if a["es_afectacion_o_patrimonio"] and a["numero"] not in canceladas]
-    hay_falsa_tradicion = any(bool(a["falsa_tradicion_i"]) or "FALSA TRADICION" in a["especificacion"].upper() for a in anotaciones)
+    hay_falsa_tradicion = any(a["falsa_tradicion_i"] or "falsa tradicion" in _normalizar_busqueda(a["especificacion"]) for a in anotaciones)
+    problemas = []
+    if declarado is None or declarado != len(anotaciones):
+        problemas.append(f"Total impreso {declarado if declarado is not None else 'ilegible'}, leídas {len(anotaciones)}.")
+    if any(a["numero"] != pos or not a["especificacion"] for pos, a in enumerate(anotaciones, 1)):
+        problemas.append("Secuencia de anotaciones interrumpida o especificación ilegible.")
+    if len(re.findall(encabezado, limpio, re.I)) != len(anotaciones):
+        problemas.append("Hay encabezados que no se pudieron interpretar.")
+    if problemas:
+        problemas.append("Lectura incompleta. Revisar el folio original antes de concluir titularidad o gravámenes.")
 
     return {
         "matricula": matricula,
@@ -373,13 +392,16 @@ def parsear_ctl_snr(texto: str) -> Dict[str, Any]:
         "suma_areas_pisos_m2": suma_pisos,
         "coeficiente_pct": coef,
         "total_anotaciones": len(anotaciones),
-        "propietarios_actuales": propietarios_actuales,
-        "hipotecas_vigentes": hipotecas_vigentes,
-        "embargos_vigentes": embargos_vigentes,
-        "servidumbres_vigentes": servidumbres_vigentes,
-        "afectaciones_vigentes": afectaciones_vigentes,
+        "total_anotaciones_declaradas": declarado,
+        "lectura_completa": not problemas,
+        "alertas": problemas,
+        "propietarios_actuales": propietarios_actuales if not problemas else None,
+        "hipotecas_vigentes": hipotecas_vigentes if not problemas else None,
+        "embargos_vigentes": embargos_vigentes if not problemas else None,
+        "servidumbres_vigentes": servidumbres_vigentes if not problemas else None,
+        "afectaciones_vigentes": afectaciones_vigentes if not problemas else None,
         "anotaciones_canceladas_mapa": canceladas,
-        "alerta_falsa_tradicion": hay_falsa_tradicion,
+        "alerta_falsa_tradicion": hay_falsa_tradicion if not problemas or hay_falsa_tradicion else None,
         "anotaciones": anotaciones,
     }
 
@@ -389,6 +411,7 @@ def validar_consistencia_documental(expediente: Dict[str, Any]) -> Dict[str, Any
     Cruza datos clave entre documentos del inmueble (publicación comercial, escritura/RPH,
     folio de matrícula, predial, leasing y promesa) y construye la Matriz de Consistencia Documental.
     """
+    expediente = normalizar_perfil(expediente)
     matriz: List[Dict[str, Any]] = []
     precio_inmueble = a_decimal(expediente.get("precio_inmueble_cop", 0))
 
@@ -535,15 +558,16 @@ def validar_consistencia_documental(expediente: Dict[str, Any]) -> Dict[str, Any
     # 4. Paridad de co-compradores (50 % / 50 % = 100 %)
     compradores = expediente.get("compradores", [])
     if compradores:
-        suma_pct = sum(Decimal(str(c.get("porcentaje", 0))) for c in compradores)
-        if suma_pct != Decimal("100"):
+        porcentajes = [a_decimal(c["porcentaje"], moneda=False) for c in compradores]
+        suma_pct = sum(porcentajes)
+        if suma_pct != Decimal("100") or any(not 0 < p <= 100 for p in porcentajes):
             matriz.append(
                 {
                     "dato": "Porcentajes de participación compradores",
                     "documento_a": "Ficha compradores",
                     "documento_b": f"Suma declarada: {suma_pct} %",
-                    "diferencia": f"Los porcentajes no suman 100 % (diferencia: {Decimal('100') - suma_pct} %).",
-                    "clasificacion": "Problema jurídico confirmado",
+                    "diferencia": "Cada participación debe ser positiva y las participaciones deben sumar 100 %.",
+                    "clasificacion": "Discrepancia de porcentajes",
                     "riesgo": "🔴 Alto",
                     "accion_recomendada": "Corregir porcentajes exactos de adquisición para que sumen 100 %.",
                     "responsable": "Compradores / Abogada",
@@ -576,6 +600,57 @@ def validar_consistencia_documental(expediente: Dict[str, Any]) -> Dict[str, Any
     }
 
 
+_NEGATIVA = re.compile(
+    r"\b(?:no(?!\s*(?:\.|\d))|nunca|niega|deniega|denegad[ao]|negad[ao]|rechaz\w*|"
+    r"revoc\w*|improcedente|desfavorable|sin (?:autorizacion|aproba\w+|aceptacion|cancelacion|paz y salvo))\b"
+)
+_PENDIENTE = re.compile(
+    r"\b(?:solicit\w*|radicad[ao]|pendiente|estudio|tramite|borrador|condicion\w*|sujet[oa]s?|"
+    r"si|podr\w+|debera|previa|una vez|cuando|hasta que|en caso de|por confirmar|provisional)\b"
+)
+_CESION = re.compile(r"\b(?:cesion|ceder|cesionari[oa]s?)\b")
+_ACEPTACION = re.compile(
+    r"\b(?:acepta|aceptamos|ha aceptado|aprueba|aprobamos|ha aprobado|autoriza|autorizamos|"
+    r"ha autorizado|(?:fue|queda|ha sido|se encuentra|esta) (?:expresamente )?(?:aceptada|aprobada|autorizada))\b"
+)
+_CANCELACION = re.compile(r"\b(?:paz y salvo|cancelacion total|extinguid[ao]|cancelad[ao])\b")
+
+
+def _cobertura_compradores(texto: str, compradores: List[Dict[str, Any]], numero: int) -> bool:
+    """Compara las participaciones con el texto de la aceptación, no con el de otras cartas."""
+    if numero < 1 or (compradores and len(compradores) != numero):
+        return False
+    if numero > 1 and re.search(r"\b(?:un[ao]? sol[oa]|solo un[ao]?|unic[oa] beneficiari[oa])\b", texto):
+        return False
+    if not compradores:
+        return numero == 1 or (numero == 2 and bool(re.search(r"\b(?:ambos|ambas|los dos|las dos)\b", texto)))
+
+    nombres = [_normalizar_busqueda(c.get("nombre", "")).strip() for c in compradores]
+    if not all(nombres) or len(set(nombres)) != numero:
+        return False
+    participaciones = [a_decimal(c["porcentaje"], moneda=False) for c in compradores]
+    if sum(participaciones) != 100 or min(participaciones) <= 0:
+        return False
+    for nombre, porcentaje in zip(nombres, participaciones):
+        m = re.search(r"(?<!\w)" + re.escape(nombre) + r"(?!\w)", texto)
+        if not m:
+            return False
+        if numero > 1:
+            # Solo vincular un porcentaje contiguo al nombre que lo precede.
+            p = re.match(r"[\s,:(-]*(?:con\s+)?(?:el\s+)?(\d+(?:[.,]\d+)?)\s*%", texto[m.end():])
+            if not p or a_decimal(p[1], moneda=False) != porcentaje:
+                return False
+    return True
+
+
+def _estado_documental(estados: set[str]) -> str:
+    if "aceptado" in estados and len(estados) > 1:
+        return "contradictorio"
+    if "negado" in estados:
+        return "negado"
+    return next(iter(estados), "sin_soporte")
+
+
 def auditar_certificados_leasing(datos: Dict[str, Any]) -> Dict[str, Any]:
     """
     Audita el alcance probatorio real de certificados y cartas de un leasing habitacional
@@ -592,98 +667,118 @@ def auditar_certificados_leasing(datos: Dict[str, Any]) -> Dict[str, Any]:
             "alertas": [],
         }
 
-    certificados = datos.get("certificados", [])
-    demuestra_al_dia = False
-    tiene_saldo_corte = False
-    tiene_liquidacion_definitiva_opcion = False
-    demuestra_cancelacion_total = False
-    demuestra_aceptacion_cesion = False
-    incluye_todos_compradores = False
-
+    compradores = normalizar_perfil(datos).get("compradores", [])
+    numero = int(datos.get("numero_compradores", len(compradores) or 2))
+    estados_cesion: set[str] = set()
+    estados_cancelacion: set[str] = set()
+    coberturas: List[bool] = []
     evaluacion_individual: List[Dict[str, Any]] = []
-    for cert in certificados:
-        nombre = cert.get("nombre", "Documento bancario")
-        texto = str(cert.get("texto", "")).lower()
-        acredita: List[str] = []
-        no_acredita: List[str] = []
+    demuestra_al_dia = tiene_saldo_corte = tiene_liquidacion_definitiva_opcion = False
+    for cert in datos.get("certificados", []):
+        original = str(cert.get("texto", ""))
+        solicitud = bool(re.search(
+            r"\b(?:solicito|solicitamos|asunto\s*:\s*solicitud|respetuosamente manifiesto)\b",
+            _normalizar_busqueda(original),
+        ))
+        acredita, no_acredita, evidencias = [], [], []
+        # Separar frases sin romper decimales ni el "No." de las obligaciones.
+        partes = re.split(r"(?<!\b[Nn][Oo]\.)(?<=[.!?;])\s+", original)
+        for parte in partes:
+            texto = " ".join(_normalizar_busqueda(parte).split())
+            if not texto:
+                continue
+            negado = bool(_NEGATIVA.search(texto))
+            pendiente = solicitud or bool(_PENDIENTE.search(texto)) or "?" in texto
+            estado = "negado" if negado else "pendiente" if pendiente else "aceptado"
+            if "al dia" in texto and estado == "aceptado":
+                demuestra_al_dia = True
+                acredita.append("Cuotas al día según la carta.")
+                no_acredita.append("Estar al día no acredita cancelación total ni cesión.")
+            if "saldo al corte" in texto or ("saldo" in texto and not re.search(r"liquidacion definitiva|paz y salvo", texto)):
+                tiene_saldo_corte = True
+                acredita.append("Referencia a un saldo al corte.")
+                no_acredita.append("Un saldo de referencia no sustituye la liquidación de la opción.")
+            if "liquidacion definitiva" in texto and "opcion" in texto and estado == "aceptado":
+                tiene_liquidacion_definitiva_opcion = True
+                acredita.append("Mención de liquidación definitiva de la opción. Revisar fecha y desglose.")
 
-        if "al día" in texto or "al dia" in texto:
-            demuestra_al_dia = True
-            acredita.append("Obligación al día en cuotas mensuales vencidas a la fecha de expedición.")
-            no_acredita.extend(
-                [
-                    "NO demuestra cancelación total del contrato de leasing ni paz y salvo definitivo.",
-                    "NO demuestra liquidación de ejercicio anticipado de la opción de adquisición.",
-                    "NO demuestra aceptación bancaria de cesión del contrato ni de la opción a favor de los compradores.",
-                ]
-            )
-        if "saldo al corte" in texto or ("saldo" in texto and "liquidación definitiva" not in texto and "paz y salvo" not in texto):
-            tiene_saldo_corte = True
-            acredita.append("Saldo referencial de la obligación a la fecha de corte.")
-            no_acredita.extend(
-                [
-                    "NO equivale a liquidación oficial discriminada (capital + opción + seguros) para pago anticipado.",
-                    "NO autoriza cesión ni escrituración directa a terceros.",
-                ]
-            )
-        if "paz y salvo" in texto and ("cancelación total" in texto or "extinguida" in texto or "cancelado" in texto):
-            demuestra_cancelacion_total = True
-            acredita.append("Cancelación total / paz y salvo de la obligación financiera.")
-            if "acepta" not in texto and "cesión" not in texto and "escritur" not in texto:
-                no_acredita.append("Por sí solo NO acredita aceptación de cesión ni orden de escriturar a terceros.")
-        if ("acepta" in texto or "autoriza expresamente" in texto) and ("cesión" in texto or "cesion" in texto or "opción" in texto):
-            if "solicito" not in texto and "respetuosamente manifiesto" not in texto:
-                demuestra_aceptacion_cesion = True
-                acredita.append("Aceptación expresa de la entidad financiera sobre la cesión/opción.")
-                if datos.get("numero_compradores", 2) <= 1 or "50%" in texto or "ambos" in texto:
-                    incluye_todos_compradores = True
-        if "solicito" in texto or "asunto: solicitud" in texto:
-            acredita.append("Borrador o carta de solicitud del locatario/cesionarios.")
-            no_acredita.append("Una solicitud o radicado NO constituye aprobación ni obliga al banco.")
+            if _CANCELACION.search(texto):
+                confirma = "paz y salvo" in texto and re.search(r"\b(?:cancelacion total|extinguid[ao]|cancelad[ao])\b", texto)
+                resultado = estado if confirma or negado else "pendiente"
+                estados_cancelacion.add(resultado)
+                evidencias.append({"dato": "cancelacion", "estado": resultado, "cita": parte.strip()})
+                if resultado == "aceptado":
+                    acredita.append("La carta afirma cancelación total y paz y salvo.")
+                else:
+                    no_acredita.append("La carta no confirma la cancelación total.")
 
-        evaluacion_individual.append(
-            {
-                "documento": nombre,
-                "que_acredita": acredita,
-                "que_no_acredita": no_acredita,
-            }
-        )
+            if _CESION.search(texto):
+                resultado = estado if _ACEPTACION.search(texto) or negado else "pendiente"
+                estados_cesion.add(resultado)
+                evidencias.append({"dato": "cesion", "estado": resultado, "cita": parte.strip()})
+                if resultado == "aceptado":
+                    coberturas.append(_cobertura_compradores(texto, compradores, numero))
+                    acredita.append("La carta contiene una aceptación de cesión.")
+                else:
+                    no_acredita.append("La carta no acredita aceptación de la cesión.")
 
-    alertas: List[str] = []
+        evaluacion_individual.append({
+            "documento": cert.get("nombre", "Documento bancario"),
+            "pagina": cert.get("pagina"),
+            "fecha": cert.get("fecha"),
+            "que_acredita": acredita,
+            "que_no_acredita": no_acredita,
+            "evidencias": evidencias,
+        })
+
+    estado_cesion = _estado_documental(estados_cesion)
+    estado_cancelacion = _estado_documental(estados_cancelacion)
+    demuestra_cancelacion_total = estado_cancelacion == "aceptado"
+    demuestra_aceptacion_cesion = estado_cesion == "aceptado"
+    incluye_todos_compradores = demuestra_aceptacion_cesion and bool(coberturas) and all(coberturas)
+    alertas = []
     if demuestra_al_dia and not demuestra_cancelacion_total:
-        alertas.append(
-            "🔴 Estar al día en las cuotas mensuales del leasing solo acredita ausencia de mora actual; "
-            "NO demuestra su cancelación total ni paz y salvo."
-        )
+        alertas.append("🔴 Las cuotas al día no acreditan la cancelación total del leasing.")
+    if not demuestra_cancelacion_total:
+        alertas.append(f"🔴 Verificar cancelación total y paz y salvo. Estado documental — {estado_cancelacion}.")
     if not demuestra_aceptacion_cesion:
-        alertas.append(
-            "🔴 No existe aceptación expresa y escrita del banco propietario sobre la cesión del contrato o de la opción "
-            "de adquisición ni confirmación de escrituración directa a favor de los compradores."
-        )
+        alertas.append(f"🔴 Verificar la aceptación de la cesión por el banco. Estado documental — {estado_cesion}.")
+    elif not incluye_todos_compradores:
+        alertas.append("🔴 Confirmar beneficiarios y porcentajes de todos los compradores con el banco.")
     if tiene_saldo_corte and not tiene_liquidacion_definitiva_opcion:
-        alertas.append(
-            "🟠 Solo existe certificado de saldo al corte; falta liquidación definitiva vigente para ejercicio anticipado "
-            "que discrimine capital, valor de la opción de adquisición, seguros y cargos."
-        )
+        alertas.append("🟠 Falta verificar la liquidación definitiva de la opción para la fecha del giro.")
 
+    completo = demuestra_cancelacion_total and incluye_todos_compradores
+    if completo and not compradores:
+        alertas.append("🟠 Faltan los datos del perfil para cotejar nombres y participaciones.")
     return {
         "modalidad": "leasing",
         "estado_seccion_leasing": "ACTIVA",
+        "estado_cesion": estado_cesion,
+        "estado_cancelacion": estado_cancelacion,
         "demuestra_obligacion_al_dia": demuestra_al_dia,
         "tiene_saldo_referencial_corte": tiene_saldo_corte,
         "tiene_liquidacion_definitiva_opcion": tiene_liquidacion_definitiva_opcion,
         "demuestra_cancelacion_total": demuestra_cancelacion_total,
         "demuestra_aceptacion_cesion": demuestra_aceptacion_cesion,
         "aceptacion_cubre_todos_compradores": incluye_todos_compradores,
-        "semaforo_riesgo_leasing": (
-            "🟢 Bajo" if (demuestra_cancelacion_total and demuestra_aceptacion_cesion) else "🔴 Alto"
-        ),
+        "semaforo_riesgo_leasing": "🔴 Alto" if not completo else "🟠 Medio-alto" if alertas else "🟢 Bajo",
         "evaluacion_documentos": evaluacion_individual,
         "alertas": alertas,
     }
 
-
 PATRONES_FUGA_PRIVACIDAD = [
+    (
+        r"\b(?:tenemos|tengo|contamos\s+con|dispongo\s+de|disponemos\s+de)\s+"
+        r"(?:disponibles?\s+)?(?:COP\s*)?\$?\s*\d[\d., \t]{0,32}(?:millones?|mil|pesos|COP)?\s*"
+        r"(?:disponibles?|ahorrados?|en\s+(?:la\s+|las\s+|nuestras?\s+|mi\s+)?(?:cuentas?|fondos?|ahorros))\b",
+        "Revela fondos o ahorros disponibles del comprador.",
+    ),
+    (
+        r"\b(?:(?:mi|nuestro|el)\s+tope|(?:lo\s+)?m[áa]ximo\s+que\s+(?:podemos|puedo|podr[íi]amos)\s+"
+        r"(?:pagar|ofrecer|dar)|(?:podemos|puedo|podr[íi]amos)\s+(?:llegar|estirarnos)\s+(?:a|hasta))\b",
+        "Expone el límite privado de la negociación.",
+    ),
     (
         r"\b(?:tenemos|contamos\s+con)\s+(?:un\s+total\s+de\s+|disponibles?\s+|en\s+cuentas?\s+)[^.\n]{0,60}\$?\s*[0-9]{2,3}(?:[.,][0-9]{3})+",
         "Revela saldo total o disponibilidad agregada de cuentas familiares.",
@@ -703,6 +798,24 @@ PATRONES_FUGA_PRIVACIDAD = [
 ]
 
 
+_IMPORTE = re.compile(
+    r"(?<!\w)(?:(?:cop\s*)?\$\s*|cop\s*)?(\d{1,3}(?:[., \t]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
+    r"(?:\s*(millones|millon|mil))?(?:\s*(?:pesos|cop))?(?!\w)", re.I
+)
+
+
+def _importes_privados(texto: str) -> set[Decimal]:
+    importes = set()
+    for m in _IMPORTE.finditer(_normalizar_busqueda(texto)):
+        unidad = m[2]
+        factor = 1000 if unidad == "mil" else 1_000_000 if unidad else 1
+        try:
+            importes.add(a_decimal(m[1]) * factor)
+        except ValueError:
+            continue
+    return importes
+
+
 def validar_privacidad_mensaje(
     texto_mensaje: str,
     datos_reservados: Optional[List[str]] = None,
@@ -712,24 +825,31 @@ def validar_privacidad_mensaje(
     información financiera familiar reservada, saldos, reservas, cuentas ni techos internos (PRUEBA 10).
     """
     hallazgos: List[Dict[str, str]] = []
+    texto_mensaje = unicodedata.normalize("NFC", texto_mensaje)
+    importes = _importes_privados(texto_mensaje)
 
     for patron, motivo in PATRONES_FUGA_PRIVACIDAD:
         for m in re.finditer(patron, texto_mensaje, flags=re.I):
             hallazgos.append(
                 {
                     "tipo": "patron_financiero_sensible",
-                    "fragmento": m.group(0).strip(),
+                    "fragmento": "[reservado]",
                     "motivo": motivo,
                 }
             )
 
     for secreto in (datos_reservados or []):
-        sec_limpio = str(secreto).strip()
-        if sec_limpio and sec_limpio.lower() in texto_mensaje.lower():
+        sec_limpio = _normalizar_busqueda(str(secreto).strip())
+        if not sec_limpio:
+            continue
+        coincide = sec_limpio in _normalizar_busqueda(texto_mensaje)
+        if _IMPORTE.fullmatch(sec_limpio):
+            coincide = bool(_importes_privados(sec_limpio) & importes) or coincide
+        if coincide:
             hallazgos.append(
                 {
                     "tipo": "dato_reservado_explicito",
-                    "fragmento": sec_limpio,
+                    "fragmento": "[reservado]",
                     "motivo": "Coincide con un saldo, cuenta o dato marcado como estrictamente confidencial en el perfil.",
                 }
             )
@@ -741,7 +861,7 @@ def validar_privacidad_mensaje(
         "total_fugas_detectadas": len(hallazgos),
         "fugas_detectadas": hallazgos,
         "recomendacion": (
-            "El mensaje cumple las reglas de reserva patrimonial. Requiere confirmación del usuario antes de enviarse."
+            "El filtro no detectó datos reservados. Revisar el texto y solicitar confirmación antes de enviarlo."
             if aprobado
             else "NO enviar este mensaje. Elimine toda referencia a saldos disponibles, reservas, números de cuenta, "
             "desglose interno de fondos o techos máximos y limite el texto a los montos/plazos de la oferta."

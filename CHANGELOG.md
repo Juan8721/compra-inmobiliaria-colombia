@@ -2,6 +2,23 @@
 
 Todos los cambios relevantes del skill `compra-inmobiliaria-colombia` se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.2.0] — 2026-12-30
+
+### Correcciones
+
+- **Leasing (R01–R02).** La auditoría distingue negaciones, solicitudes, condiciones y evidencia contradictoria. Verifica nombres y participaciones cuando se aporta el perfil. Las cartas sin cobertura suficiente generan alertas.
+- **Exposición (R03–R06).** Los ejes sin evidencia quedan pendientes. Un cronograma incompleto o descuadrado impide recomendar continuar. Se conserva el riesgo jurídico más alto y se evalúan por separado entrega y registro.
+- **Contratos (R07–R09).** Se comparan las cláusulas de ambas versiones por su contenido, con altas, bajas, textos anterior y actual y cambios pendientes de clasificación.
+- **Tradición (R10).** Se reconocen encabezados con y sin tilde y se cotejan secuencia y total de anotaciones. Una lectura incompleta suspende las conclusiones agregadas de titularidad y gravámenes.
+- **Privacidad (R11–R12).** Se detectan nuevas expresiones de saldos y topes, se normalizan importes reservados y se ocultan los fragmentos sensibles del informe.
+- **Perfiles y pesos (R13–R15).** La plantilla usa los nombres de campos actuales. Se admiten perfiles 1.1 y montos en formato colombiano.
+- **Expedientes (R16).** El inicio comprueba los archivos de trabajo existentes antes de escribir. El cierre de una carpeta parcial conserva los archivos presentes.
+
+### Pruebas y documentación
+
+- Se agregaron 16 regresiones, 4 controles y 15 pruebas de integración a las 15 originales. GitHub Actions descubre la suite completa en Ubuntu, macOS y Windows con Python 3.10 y 3.12.
+- Se actualizaron las guías sobre la hora de escrituración y las referencias para retiros de FPV y cuentas AFC. El manual explica la compatibilidad de entradas y el significado de los nuevos campos de salida.
+
 ## [1.1.0] — 2026-12-29
 
 ### Añadido

@@ -26,9 +26,9 @@ Evalúa por separado seis ejes independientes:
 - **Umbrales configurables (no límites legales universales):**
   - `scripts/calcular_exposicion.py` permite al comprador configurar sus propios umbrales de tolerancia en JSON.
   - Como referencia prudencial editable por defecto para patrimonio familiar:
-    - Exposición sin entrega ni escritura `<= 10 %–20 %` con propietario directo verificado → `🟢/🟡` (usual en arras/anticipo de promesa ordinaria).
-    - Exposición `> 20 % y <= 50 %` sin garantía independiente → `🟠 Medio-alto`.
-    - Exposición **`> 50 %` (ej. 67 % o 80 %+)** sin entrega material, sin aceptación bancaria escrita a favor de todos los compradores y sin garantía líquida independiente de restitución → **`🔴 Alto`**.
+    - Antes de la entrega, el indicador pasa a amarillo al superar el 15 %, a naranja al superar el 35 % y a rojo al superar el 50 %.
+    - Si hay algún monto sin garantía independiente antes del registro, el total pagado antes del registro activa naranja al superar el 50 % y rojo al superar el 75 %. El informe también muestra cuánto carece de garantía.
+    - El eje financiero conserva el peor resultado. La falta de soportes en los demás ejes impide la recomendación incondicional de continuar.
 
 ---
 

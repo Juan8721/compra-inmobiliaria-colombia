@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -31,25 +32,59 @@ ORDEN_SEMAFORO = {
 }
 
 
-def a_decimal(valor: Any) -> Decimal:
-    if isinstance(valor, Decimal):
-        return valor
-    if isinstance(valor, (int, float)):
-        return Decimal(str(valor))
-    texto = str(valor).strip().replace("$", "").replace("COP", "").replace(" ", "")
-    if "," in texto and "." in texto:
-        # Si usa formato colombiano 411.598.589,73
-        if texto.rfind(",") > texto.rfind("."):
-            texto = texto.replace(".", "").replace(",", ".")
-        else:
-            texto = texto.replace(",", "")
-    elif "," in texto:
-        partes = texto.split(",")
-        if len(partes) == 2 and len(partes[1]) <= 2:
-            texto = texto.replace(",", ".")
-        else:
-            texto = texto.replace(",", "")
-    return Decimal(texto)
+INSUFICIENTE = "⚪ Información insuficiente"
+
+
+def a_decimal(valor: Any, *, moneda: bool = True) -> Decimal:
+    """Para importes en texto, los grupos de tres cifras son miles. Las tasas no se agrupan."""
+    if isinstance(valor, (int, float, Decimal)) and not isinstance(valor, bool):
+        numero = Decimal(str(valor))
+    else:
+        texto = str(valor).strip()
+        if moneda:
+            texto = re.sub(r"(?i)^([+-]?)\s*(?:COP\s*)?\$?\s*|\s*COP$", r"\1", texto)
+            if re.fullmatch(r"[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?", texto):
+                texto = texto.replace(".", "")
+            elif re.fullmatch(r"[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d{1,2})?", texto):
+                texto = texto.replace(",", "")
+            elif re.fullmatch(r"[+-]?[1-9]\d{0,2}(?:\s\d{3})+(?:[.,]\d{1,2})?", texto):
+                texto = re.sub(r"\s", "", texto)
+        if not re.fullmatch(r"[+-]?\d+(?:[.,]\d+)?", texto):
+            raise ValueError("Valor numérico inválido. Use un número o un importe como $500.000.000,50.")
+        numero = Decimal(texto.replace(",", "."))
+    if not numero.is_finite():
+        raise ValueError("Se requiere un número finito.")
+    return numero
+
+
+def normalizar_perfil(datos: Dict[str, Any]) -> Dict[str, Any]:
+    """Admite perfiles 1.1 sin mutarlos. Los campos actuales explícitos tienen prioridad."""
+    perfil = dict(datos)
+    criterios = perfil.get("criterios_riesgo_configurables", {})
+    if "fuentes_recursos_ejemplo" in perfil:
+        perfil.setdefault("fuentes_recursos", perfil["fuentes_recursos_ejemplo"])
+    for campo in ("reserva_minima_post_cierre_cop", "tasa_costo_oportunidad_ea_pct"):
+        if campo in criterios:
+            perfil.setdefault(campo, criterios[campo])
+    perfil["umbrales"] = {
+        **{k: criterios[k] for k in UMBRALES_POR_DEFECTO if k in criterios},
+        **perfil.get("umbrales", {}),
+    }
+    if "compradores" in perfil:
+        perfil["compradores"] = [
+            {**c, "porcentaje": c.get("porcentaje", c.get("porcentaje_participacion", 0))}
+            for c in perfil["compradores"]
+        ]
+    return perfil
+
+
+def _peor(*niveles: str) -> str:
+    return max(niveles, key=ORDEN_SEMAFORO.__getitem__)
+
+
+def _eje_externo(datos: Dict[str, Any], nombre: str) -> str:
+    valor = datos.get(f"semaforo_{nombre}_externo")
+    return valor if valor in ORDEN_SEMAFORO else INSUFICIENTE
 
 
 def formatear_cop(valor: Any, decimales: int = 0) -> str:
@@ -69,7 +104,7 @@ def formatear_cop(valor: Any, decimales: int = 0) -> str:
 
 
 def formatear_pct(valor: Any, decimales: int = 2) -> str:
-    d = a_decimal(valor)
+    d = a_decimal(valor, moneda=False)
     cuantizador = Decimal("1." + ("0" * decimales))
     redondeado = d.quantize(cuantizador, rounding=ROUND_HALF_UP)
     return f"{redondeado:.{decimales}f}".replace(".", ",") + " %"
@@ -89,31 +124,41 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
     Evalúa la exposición financiera por etapas y genera alertas por ejes separados
     respetando la regla de no compensación (un buen puntaje comercial nunca oculta un riesgo jurídico/exposición 🔴).
     """
-    precio_inmueble = a_decimal(datos.get("precio_inmueble_cop", datos.get("precio_total_cop", 0)))
+    datos = normalizar_perfil(datos)
     precio_muebles = a_decimal(datos.get("precio_muebles_cop", 0))
+    precio_inmueble = (a_decimal(datos["precio_inmueble_cop"]) if "precio_inmueble_cop" in datos
+                       else a_decimal(datos.get("precio_total_cop", 0)) - precio_muebles)
     precio_total = a_decimal(datos.get("precio_total_cop", precio_inmueble + precio_muebles))
+    if precio_total <= 0 or min(precio_inmueble, precio_muebles) < 0 or precio_inmueble + precio_muebles != precio_total:
+        raise ValueError("Revise los precios. El inmueble y los muebles deben sumar el precio total positivo.")
     modalidad = str(datos.get("modalidad", "ordinaria")).lower().strip()
+    if modalidad not in {"ordinaria", "leasing", "hipoteca"}:
+        raise ValueError("Modalidad desconocida. Indique ordinaria, leasing o hipoteca.")
     leasing_aplicable = modalidad == "leasing"
 
     umbrales_cfg = datos.get("umbrales", {})
     umbrales = {
-        k: a_decimal(umbrales_cfg.get(k, v))
+        k: a_decimal(umbrales_cfg.get(k, v), moneda=False)
         for k, v in UMBRALES_POR_DEFECTO.items()
     }
+    for hito, colores in (("entrega", ("amarilla", "naranja", "roja")), ("dominio", ("naranja", "roja"))):
+        limites = [umbrales[f"exposicion_sin_{hito}_alerta_{color}_pct"] for color in colores]
+        if sorted(limites) != limites or min(limites) < 0 or max(limites) > 100:
+            raise ValueError(f"Los umbrales de {hito} deben estar ordenados entre 0 y 100.")
 
     desembolsos_in = datos.get("desembolsos", [])
-    if not desembolsos_in and "monto_expuesto_cop" in datos:
+    simulacion = not desembolsos_in and "monto_expuesto_cop" in datos
+    if simulacion:
         # Modo directo de cálculo rápido de un monto expuesto frente al total
         exp_directa = a_decimal(datos["monto_expuesto_cop"])
-        pct_directo = calcular_porcentaje(exp_directa, precio_total)
         desembolsos_in = [
             {
                 "id": 1,
                 "nombre": "Desembolso previo a entrega y escritura",
                 "monto_cop": exp_directa,
-                "entrega_material": bool(datos.get("entrega_material", False)),
-                "firma_escritura": bool(datos.get("firma_escritura", False)),
-                "registro_dominio": bool(datos.get("registro_dominio", False)),
+                "entrega_material": datos.get("entrega_material", False),
+                "firma_escritura": datos.get("firma_escritura", False),
+                "registro_dominio": datos.get("registro_dominio", False),
                 "autorizacion_bancaria_acreditada": datos.get("autorizacion_bancaria_acreditada", False),
                 "garantia_independiente_devolucion": datos.get("garantia_independiente_devolucion", False),
             },
@@ -138,11 +183,20 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
 
     sin_aval_bancario_en_giro = False
     sin_garantia_independiente_en_giro = False
+    sin_garantia_antes_dominio = Decimal("0")
     gastos_antes_de_entrega = bool(datos.get("comprador_asume_gastos_antes_entrega", False))
 
     etapas_resultado: List[Dict[str, Any]] = []
     for idx, pago in enumerate(desembolsos_in, start=1):
-        monto = a_decimal(pago.get("monto_cop", 0))
+        for campo in ("entrega_material", "firma_escritura", "registro_dominio",
+                      "garantia_independiente_devolucion", "autorizacion_bancaria_acreditada"):
+            if campo in pago and not isinstance(pago[campo], bool):
+                raise ValueError(f"Pago {idx}. El campo {campo} requiere true o false.")
+        if "monto_cop" not in pago:
+            raise ValueError(f"Pago {idx}. Falta el monto.")
+        monto = a_decimal(pago["monto_cop"])
+        if monto < 0:
+            raise ValueError(f"Pago {idx}. El monto no puede ser negativo.")
         if pago.get("entrega_material", False):
             entrega_ocurrio = True
         if pago.get("firma_escritura", False):
@@ -167,6 +221,8 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
             expuesto_antes_escritura = acumulado
         if not dominio_registrado:
             expuesto_antes_dominio = acumulado
+            if not pago.get("garantia_independiente_devolucion", False):
+                sin_garantia_antes_dominio += monto
             if leasing_aplicable and not pago.get("autorizacion_bancaria_acreditada", False) and monto > 0:
                 sin_aval_bancario_en_giro = True
 
@@ -206,9 +262,37 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
     else:
         sem_exposicion = "🟢 Bajo"
 
-    if pct_antes_dominio > umbrales["exposicion_sin_dominio_alerta_roja_pct"] and sin_garantia_independiente_en_giro:
-        if ORDEN_SEMAFORO["🟠 Medio-alto"] > ORDEN_SEMAFORO[sem_exposicion]:
-            sem_exposicion = "🟠 Medio-alto"
+    sem_entrega = sem_exposicion
+    sem_dominio = "🟢 Bajo"
+    if sin_garantia_antes_dominio > 0:
+        for color, nivel in (("roja", "🔴 Alto"), ("naranja", "🟠 Medio-alto")):
+            limite = umbrales[f"exposicion_sin_dominio_alerta_{color}_pct"]
+            if pct_antes_dominio > limite:
+                sem_dominio = nivel
+                alertas.append({
+                    "eje": "Financiero / Registro",
+                    "semaforo": nivel,
+                    "hallazgo": (
+                        f"Antes del registro se paga el {formatear_pct(pct_antes_dominio)} "
+                        f"(umbral {formatear_pct(limite)}). Hay {formatear_cop(sin_garantia_antes_dominio)} "
+                        "sin garantía independiente acreditada."
+                    ),
+                    "mitigacion": "Revisar una retención hasta el registro o garantías de restitución verificables.",
+                })
+                break
+    sem_exposicion = _peor(sem_entrega, sem_dominio)
+    diferencia_suma = acumulado - precio_total
+    if not desembolsos_in or diferencia_suma or simulacion:
+        sem_exposicion = _peor(sem_exposicion, INSUFICIENTE)
+        if not desembolsos_in:
+            sem_entrega = sem_dominio = INSUFICIENTE
+            mensaje = "Falta el cronograma. La exposición real es desconocida."
+        elif diferencia_suma:
+            mensaje = f"Los pagos difieren del precio en {formatear_cop(diferencia_suma)} (pagos menos precio)."
+        else:
+            mensaje = "Cálculo rápido con saldo simulado. Faltan las condiciones reales del cierre."
+        alertas.append({"eje": "Conciliación", "semaforo": INSUFICIENTE, "hallazgo": mensaje,
+                        "mitigacion": "Aportar un cronograma completo y conciliarlo con el precio."})
 
     if pct_antes_entrega > umbrales["exposicion_sin_entrega_alerta_roja_pct"]:
         factores = ["sin entrega material del inmueble"]
@@ -229,8 +313,8 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
                     + "."
                 ),
                 "mitigacion": (
-                    "Condicionar el primer desembolso a la aceptación escrita del banco para ambos compradores, "
-                    "trasladar los abonos intermedios al otorgamiento de la escritura con entrega simultánea "
+                    ("Confirmar la aceptación bancaria de todos los compradores. " if leasing_aplicable else "")
+                    + "Trasladar los abonos intermedios al otorgamiento de la escritura con entrega simultánea "
                     "y mantener el 100 % de gastos en cabeza del vendedor hasta la entrega material."
                 ),
             }
@@ -246,7 +330,7 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     # Eje Jurídico / Bancario
-    sem_juridico = datos.get("semaforo_juridico_externo", "🟢 Bajo")
+    sem_juridico = _eje_externo(datos, "juridico")
     if leasing_aplicable and sin_aval_bancario_en_giro:
         sem_juridico = "🔴 Alto"
         alertas.append(
@@ -264,11 +348,13 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
             }
         )
     elif sin_garantia_independiente_en_giro and pct_antes_entrega > umbrales["exposicion_sin_entrega_alerta_naranja_pct"]:
-        sem_juridico = "🟠 Medio-alto"
+        sem_juridico = _peor(sem_juridico, "🟠 Medio-alto")
 
-    sem_comercial = datos.get("semaforo_comercial_externo", "🟢 Bajo")
-    sem_documental = datos.get("semaforo_documental_externo", "🟢 Bajo")
-    sem_tecnico = datos.get("semaforo_tecnico_externo", "🟢 Bajo")
+    sem_comercial = _eje_externo(datos, "comercial")
+    if gastos_antes_de_entrega:
+        sem_exposicion = _peor(sem_exposicion, "🟠 Medio-alto")
+    sem_documental = _eje_externo(datos, "documental")
+    sem_tecnico = _eje_externo(datos, "tecnico")
 
     ejes = {
         "juridico": sem_juridico,
@@ -281,15 +367,11 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
 
     # Regla de NO compensación: el semáforo global toma el peor riesgo activo (nunca un promedio con comercial)
     activos = [v for v in ejes.values() if v in ORDEN_SEMAFORO]
-    semaforo_global = max(activos, key=lambda s: ORDEN_SEMAFORO[s]) if activos else "⚪ Información insuficiente"
+    semaforo_global = _peor(*activos)
 
     if semaforo_global == "🔴 Alto":
         recomendacion = "Renegociar"
-        condicion_cambio = (
-            "Para pasar a 'Continuar condicionado', debe eliminarse el desembolso intermedio sin entrega (o sincronizar "
-            "entrega + escritura), acreditarse por escrito la aceptación del banco titular para todos los compradores "
-            "y establecerse garantía efectiva de restitución."
-        )
+        condicion_cambio = "Resolver los riesgos altos antes de firmar o girar. Revisar los soportes y las garantías."
     elif semaforo_global == "🟠 Medio-alto":
         recomendacion = "Pausar"
         condicion_cambio = "Aclarar soportes pendientes, acotar exposición previa y alinear gastos con la entrega material."
@@ -302,8 +384,6 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
     else:
         recomendacion = "Continuar"
         condicion_cambio = "Mantener controles previos al giro (CTL actualizado del día y verificación de cuentas)."
-
-    diferencia_suma = acumulado - precio_total
 
     return {
         "nota_metodologica": (
@@ -321,6 +401,11 @@ def evaluar_exposicion(datos: Dict[str, Any]) -> Dict[str, Any]:
         "suma_desembolsos_cop": float(acumulado),
         "suma_desembolsos_fmt": formatear_cop(acumulado),
         "conciliacion_exacta_precio": diferencia_suma == Decimal("0"),
+        "es_simulacion": simulacion,
+        "cronograma_aportado": bool(desembolsos_in) and not simulacion,
+        "semaforo_antes_entrega": sem_entrega,
+        "semaforo_antes_dominio": sem_dominio,
+        "sin_garantia_antes_dominio_cop": float(sin_garantia_antes_dominio),
         "diferencia_conciliacion_cop": float(diferencia_suma),
         "capital_expuesto_antes_entrega_cop": float(expuesto_antes_entrega),
         "capital_expuesto_antes_entrega_fmt": formatear_cop(expuesto_antes_entrega),

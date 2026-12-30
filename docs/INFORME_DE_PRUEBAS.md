@@ -1,4 +1,24 @@
-# Informe de Pruebas de Aceptación, Correcciones y Validación Autónoma
+# Informe de pruebas
+
+## Versión 1.2.0 · 30 de diciembre de 2026
+
+Se ejecutaron las **50 pruebas** en macOS con Python 3.14.7 sobre ejemplos ficticios y directorios temporales. Pasaron las 15 pruebas originales, las 16 regresiones R01–R16, los 4 controles C01–C04 y 15 casos de integración. En la versión 1.1.0 las 16 regresiones reproducían los fallos.
+
+```bash
+python3 -B -m unittest discover -s tests -p "test_*.py" -v
+```
+
+| Grupo | Casos comprobados |
+|---|---|
+| R01–R06 | Negación bancaria, cobertura parcial, ausencia de datos, conciliación, conservación de alertas y pago sin registro |
+| R07–R10 | Precio en otra cláusula, cambio de matrícula, eliminación de arras y encabezados acentuados |
+| R11–R16 | Saldos y límites privados, lectura de fuentes y participaciones, pesos colombianos y conservación del expediente |
+| C01–C04 | Exposición tras renegociar, contrato idéntico, oferta pública sin saldos privados y pago con registro |
+| Integración | Cartas válidas y contradictorias, porcentajes, folios truncados, garantías, datos inválidos, formatos monetarios, compatibilidad con 1.1, privacidad, cambios sin clasificar y carpeta parcial |
+
+Los resultados de la matriz remota están en [GitHub Actions](https://github.com/Juan8721/compra-inmobiliaria-colombia/actions/workflows/tests.yml). La suite verifica comportamientos concretos de los scripts. No mide la precisión del OCR sobre expedientes reales ni reemplaza el cotejo jurídico y financiero de cada operación.
+
+## Archivo histórico de la versión 1.0.0
 
 Registro verificable de la ejecución de las **14 Pruebas de Aceptación** sobre `compra-inmobiliaria-colombia` (`v1.0.0`) empleando exclusivamente datos sintéticos anonimizados (`assets/ejemplos-anonimizados/`).
 

@@ -4,6 +4,15 @@ Este manual explica cómo utilizar el skill `compra-inmobiliaria-colombia` en **
 
 ---
 
+## Actualización a 1.2.0
+
+- **Expedientes existentes.** Retoma el caso con `python3 scripts/generar_inventario.py --modo auditar --destino "<ruta>"`. El avance se lee de `00. Resumen ejecutivo/lista-chequeo.csv`. La versión inicial de Excel y la de Markdown son copias independientes. Si ya existe alguno de los cinco archivos iniciales, `iniciar` se detiene antes de sobrescribirlo.
+- **Perfil privado.** Copia la [plantilla](../assets/plantillas/perfil-comprador.ejemplo.json) fuera del repositorio. Sustituye los datos ficticios. Añade `nombre` y `porcentaje` a cada comprador para cotejar una carta de leasing. Al combinar oportunidad y perfil, comprueba que la lista de compradores conserve los nombres y sus participaciones.
+- **Compatibilidad.** Se admiten `fuentes_recursos_ejemplo`, `porcentaje_participacion` y `criterios_riesgo_configurables` de la versión 1.1. Tienen prioridad `fuentes_recursos`, `porcentaje`, `umbrales`, `reserva_minima_post_cierre_cop` y `tasa_costo_oportunidad_ea_pct`. Usa números sin separadores en JSON o cadenas como `"$500.000.000"`. En cadenas monetarias, los grupos de tres cifras se interpretan como miles.
+- **Exposición.** Cada pago debe incluir `monto_cop` y usar valores booleanos JSON para entrega, firma, registro y garantías. La simulación rápida y los pagos que no suman el precio generan alertas. Una diferencia en el cronograma original deja `cronograma_recalculado` en `null`. Los ejes jurídico, técnico, documental y comercial se consideran pendientes hasta recibir sus semáforos externos. El cálculo agregado de fuentes requiere contrastar la disponibilidad por fecha con cada entidad.
+- **Lectura de documentos.** Si `lectura_completa` es falso en el CTL, los resúmenes de propietarios y gravámenes devuelven `null`. Coteja el folio original. En leasing, revisa `estado_cesion`, `estado_cancelacion` y las citas de cada carta. En promesas usa `--json` para consultar `diferencias_textuales`, incluidas las supresiones y las diferencias sin clasificar. El análisis automático puede omitir información en escaneos o redacciones inusuales.
+- **Privacidad.** Para cotejar cifras específicas, usa `--modo privacidad --entrada <archivo_privado.json> --json` con los campos `mensaje` y `datos_reservados` (lista de textos). El modo `--archivo` solo aplica patrones generales. Revisa el borrador y solicita autorización antes del envío.
+
 ## 1. Guía Rápida (5 Pasos para Cada Nueva Propiedad)
 
 1. **Abrir expediente aislado (antes de visitar o negociar):**

@@ -1,6 +1,6 @@
 {
   "name": "compra-inmobiliaria-colombia",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Asistente del comprador para evaluar, negociar, auditar documentos y cerrar compras de inmuebles en Colombia (vivienda, casas de descanso, lotes, propiedad horizontal, leasing habitacional, hipoteca o contado).",
   "author": {
     "name": "compra-inmobiliaria-colombia contributors",
