@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes del skill `compra-inmobiliaria-colombia` se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.2.1] — 2026-12-30
+
+### Correcciones
+- **Leasing (R17):** El detector de condiciones pendientes ahora distingue el `sí` afirmativo (con tilde) del `si` condicional y evita falsos negativos con fórmulas bancarias estándar como `"radicado bajo el No."` o `"se expide a solicitud de"`.
+- **Contratos — Entrega material (R18):** Las cláusulas encabezadas como `ENTREGA MATERIAL` que mencionan deudas de administración, servicios o desembolsos ya no se reclasifican como `Precio y pagos` y conservan la detección de cambio de fase de entrega.
+- **Contratos — Listas numeradas internas (R19):** En contratos que usan cláusulas ordinales (`PRIMERA`, `SEGUNDA`, `TERCERA`...), las listas numeradas internas (`1.`, `2.`) permanecen dentro de su cláusula en lugar de crear bloques sueltos.
+- **Importes notariales colombianos (R20):** `a_decimal` ahora reconoce el separador de millones con apóstrofe (`$600'000.000`, `$612’500.000,50`).
+
 ## [1.2.0] — 2026-12-30
 
 ### Correcciones

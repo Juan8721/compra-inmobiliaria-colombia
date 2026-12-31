@@ -4,7 +4,7 @@ description: Asistente del comprador para evaluar, negociar, auditar documentos 
 license: MIT
 metadata:
   short-description: Evaluacion, negociacion y compra inmobiliaria en Colombia
-  version: "1.2.0"
+  version: "1.2.1"
   jurisdiction: "Colombia"
   compatibility: "Claude (Claude Code, Claude Desktop/Web), Gemini (Gemini CLI, Google Antigravity) y OpenAI Codex"
 ---

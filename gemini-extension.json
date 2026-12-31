@@ -1,5 +1,5 @@
 {
   "name": "compra-inmobiliaria-colombia",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Agent Skill del comprador para evaluar, negociar, auditar documentos y cerrar compras de inmuebles en Colombia (vivienda, propiedad horizontal, leasing habitacional, hipoteca o contado)."
 }
