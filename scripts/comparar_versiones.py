@@ -43,11 +43,22 @@ def segmentar_contrato(texto: str) -> Dict[str, Dict[str, Any]]:
     bloques[clausula_actual] = {"pagina": 1, "lineas": []}
 
     ordinal = r"(?:PRIMERA|SEGUNDA|TERCERA|CUARTA|QUINTA|SEXTA|S[ÉE]PTIMA|OCTAVA|NOVENA)"
-    patron_clausula = re.compile(
-        rf"^(?:CL[ÁA]USULA\s+)?({ordinal}|(?:D[ÉE]CIMA|VIG[ÉE]SIMA|TRIG[ÉE]SIMA)(?:\s*{ordinal})?"
-        r"|UND[ÉE]CIMA|DUOD[ÉE]CIMA|\d{1,3}|[IVX]+)\s*(?:[:.)–—-](?!\d))",
-        re.I,
+    ordinal_completo = rf"(?:{ordinal}|(?:D[ÉE]CIMA|VIG[ÉE]SIMA|TRIG[ÉE]SIMA)(?:\s*{ordinal})?|UND[ÉE]CIMA|DUOD[ÉE]CIMA)"
+    usa_ordinales = bool(
+        re.search(rf"^\s*[#* ]*(?:CL[ÁA]USULA\s+)?{ordinal_completo}\s*(?:[:.)–—-])", texto, re.I | re.M)
     )
+    if usa_ordinales:
+        # En contratos con cláusulas ordinales, solo 'CLÁUSULA N' o nuevos ordinales abren cláusula
+        # para no partir listas numeradas internas (1., 2., 3.) dentro de una cláusula.
+        patron_clausula = re.compile(
+            rf"^(?:(?:CL[ÁA]USULA\s+)?({ordinal_completo})|CL[ÁA]USULA\s+(\d{{1,3}}|[IVX]+))\s*(?:[:.)–—-](?!\d))",
+            re.I,
+        )
+    else:
+        patron_clausula = re.compile(
+            rf"^(?:CL[ÁA]USULA\s+)?({ordinal_completo}|\d{{1,3}}|[IVX]+)\s*(?:[:.)–—-](?!\d))",
+            re.I,
+        )
     patron_pagina = re.compile(r"^\[PAGINA\s+([0-9]+)\]$|^\s*([0-9]{1,2})\s*$")
 
     for linea in texto.splitlines():
@@ -66,7 +77,8 @@ def segmentar_contrato(texto: str) -> Dict[str, Dict[str, Any]]:
 
         mc = patron_clausula.match(ls.lstrip("#* "))
         if mc:
-            clausula_actual = _normalizar_titulo_clausula(mc.group(1))
+            titulo_match = next((g for g in mc.groups() if g), "")
+            clausula_actual = _normalizar_titulo_clausula(titulo_match)
             base = clausula_actual
             repeticion = 1
             while clausula_actual in bloques:
@@ -172,11 +184,15 @@ def auditar_y_comparar_contratos(texto_v1: str, texto_v2: str) -> Dict[str, Any]
         accion_sugerida = "Cotejar ambas versiones y confirmar el cambio por escrito antes de firmar."
         pregunta = "¿Qué obligaciones incorpora, elimina o modifica esta redacción?"
 
-        if re.search(r"\bentrega (?:real y )?material\b", contexto) and not re.search(
-            r"\b(precio|desembolsos|administracion|servicios|gastos)\b", contexto
+        encabezado_entrega = bool(
+            re.search(r"entrega\s+(?:real\s+y\s+)?material", (antes.splitlines()[0] if antes else "") + "\n" + (despues.splitlines()[0] if despues else ""))
+        )
+        fase1, fase2 = _clasificar_entrega(anterior), _clasificar_entrega(actual)
+        if encabezado_entrega or (
+            re.search(r"\bentrega (?:real y )?material\b", contexto)
+            and (fase1 != fase2 or not re.search(r"\b(precio|desembolsos|administracion|servicios|gastos)\b", contexto))
         ):
             asunto = "Entrega material"
-            fase1, fase2 = _clasificar_entrega(anterior), _clasificar_entrega(actual)
             detalle = f"Entrega de '{fase1}' (V1) a '{fase2}' (V2)." if fase1 != fase2 else "Cambió la redacción de la entrega."
             accion_sugerida = "Sincronizar abonos, entrega material y gastos. Verificar el acta y las autorizaciones."
             pregunta = "¿Qué garantía cubre los anticipos si la entrega se aplaza?"
@@ -198,7 +214,7 @@ def auditar_y_comparar_contratos(texto_v1: str, texto_v2: str) -> Dict[str, Any]
         elif re.search(r"\b(administracion|predial|gastos|servicios)\b", contexto):
             asunto = "Gastos y servicios"
             detalle = "Revisar la fecha de corte y quién asume los gastos frente a la entrega efectiva."
-        elif re.search(r"\b(saneamiento|gravamenes|devolucion|inadmi[sjc]ion)\b", contexto):
+        elif re.search(r"\b(saneamiento|gravamenes|devolucion|inadmision)\b", contexto):
             asunto = "Saneamiento y gravámenes"
             detalle = "Revisar excepciones, plazos de subsanación y restitución de recursos."
         elif re.search(r"\b(escritura|notaria|plazo|fecha|garantia)\b|\d", contexto):

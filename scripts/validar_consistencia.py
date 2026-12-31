@@ -605,9 +605,11 @@ _NEGATIVA = re.compile(
     r"revoc\w*|improcedente|desfavorable|sin (?:autorizacion|aproba\w+|aceptacion|cancelacion|paz y salvo))\b"
 )
 _PENDIENTE = re.compile(
-    r"\b(?:solicit\w*|radicad[ao]|pendiente|estudio|tramite|borrador|condicion\w*|sujet[oa]s?|"
-    r"si|podr\w+|debera|previa|una vez|cuando|hasta que|en caso de|por confirmar|provisional)\b"
+    r"\b(?:pendiente|estudio|tramite|borrador|condicion\w*|sujet[oa]s?|"
+    r"podr\w+|debera|previa|una vez|cuando|hasta que|en caso de|por confirmar|provisional)\b"
+    r"|\b(?:solicit\w*(?!\s+de\b)|radicad[ao](?!\s+bajo\s+(?:el\s+)?no\.?))\b"
 )
+_SI_CONDICIONAL = re.compile(r"\bsi\b", re.I)
 _CESION = re.compile(r"\b(?:cesion|ceder|cesionari[oa]s?)\b")
 _ACEPTACION = re.compile(
     r"\b(?:acepta|aceptamos|ha aceptado|aprueba|aprobamos|ha aprobado|autoriza|autorizamos|"
@@ -688,7 +690,9 @@ def auditar_certificados_leasing(datos: Dict[str, Any]) -> Dict[str, Any]:
             if not texto:
                 continue
             negado = bool(_NEGATIVA.search(texto))
-            pendiente = solicitud or bool(_PENDIENTE.search(texto)) or "?" in texto
+            # Evaluar 'si' condicional sobre la frase con tildes para no confundirlo con 'sí' afirmativo.
+            si_condicional = bool(_SI_CONDICIONAL.search(unicodedata.normalize("NFC", parte)))
+            pendiente = solicitud or bool(_PENDIENTE.search(texto)) or si_condicional or "?" in texto
             estado = "negado" if negado else "pendiente" if pendiente else "aceptado"
             if "al dia" in texto and estado == "aceptado":
                 demuestra_al_dia = True

@@ -35,7 +35,7 @@ sys.path.insert(0, str(RAIZ / "scripts"))
 
 from calcular_desembolsos import planificar_finanzas
 from calcular_exposicion import a_decimal, evaluar_exposicion
-from comparar_versiones import auditar_y_comparar_contratos
+from comparar_versiones import auditar_y_comparar_contratos, segmentar_contrato
 from generar_inventario import iniciar_expediente_propiedad
 from validar_consistencia import (
     auditar_certificados_leasing,
@@ -363,6 +363,77 @@ class Integracion(unittest.TestCase):
                 iniciar_expediente_propiedad(raiz, "Prueba")
             self.assertEqual(hoja.read_text(encoding="utf-8"), "Nota del comprador")
             self.assertFalse((raiz / "00. Resumen ejecutivo" / "lista-chequeo.csv").exists())
+
+    def test_r17_carta_bancaria_con_si_afirmativo_y_radicado_no_es_pendiente(self):
+        r = auditar_certificados_leasing({
+            "modalidad": "leasing",
+            "compradores": [{"nombre": "Ana Pérez", "porcentaje": 100}],
+            "certificados": [
+                {
+                    "nombre": "Aceptación banco",
+                    "texto": (
+                        "El banco sí acepta expresamente la cesión de la opción de adquisición "
+                        "del contrato radicado bajo el No. 900100200300 a favor de Ana Pérez. "
+                        "La presente certificación se expide a solicitud de la interesada."
+                    ),
+                },
+                {
+                    "nombre": "Paz y salvo",
+                    "texto": (
+                        "Se expide paz y salvo por cancelación total del contrato radicado "
+                        "bajo el No. 900100200300."
+                    ),
+                },
+            ],
+        })
+        self.assertEqual(r["estado_cesion"], "aceptado")
+        self.assertEqual(r["estado_cancelacion"], "aceptado")
+        self.assertEqual(r["semaforo_riesgo_leasing"], "🟢 Bajo")
+
+        r_cond = auditar_certificados_leasing({
+            "modalidad": "leasing",
+            "compradores": [{"nombre": "Ana Pérez", "porcentaje": 100}],
+            "certificados": [
+                {
+                    "nombre": "Condicional",
+                    "texto": "El banco acepta la cesión si se aporta documentación adicional a favor de Ana Pérez.",
+                },
+            ],
+        })
+        self.assertEqual(r_cond["estado_cesion"], "pendiente")
+
+    def test_r18_entrega_material_con_administracion_y_servicios(self):
+        v1 = (
+            "CUARTA: ENTREGA MATERIAL DEL INMUEBLE: Se hará entrega real y material el día de "
+            "la firma de la escritura pública, libre de deudas de administración y servicios públicos."
+        )
+        v2 = (
+            "CUARTA: ENTREGA MATERIAL DEL INMUEBLE: Se hará entrega real y material simultáneamente "
+            "con el segundo desembolso, previa obtención del paz y salvo, libre de deudas de administración y servicios públicos."
+        )
+        r = auditar_y_comparar_contratos(v1, v2)
+        hallazgo_entrega = [h for h in r["hallazgos"] if h["tipo"] == "Cambio material"][0]
+        self.assertIn("Entrega material", hallazgo_entrega["clausula"])
+        self.assertIn("contra_firma_de_escritura_publica", hallazgo_entrega["hallazgo"])
+        self.assertIn("contra_segundo_desembolso_y_paz_y_salvo", hallazgo_entrega["hallazgo"])
+
+    def test_r19_listas_numeradas_internas_no_parten_clausula_ordinal(self):
+        texto = (
+            "PRIMERA: OBJETO: Venta de inmueble.\n"
+            "TERCERA: PRECIO Y FORMA DE PAGO: Se pagará así:\n"
+            "1. Primer pago de $100.000.000.\n"
+            "2. Segundo pago de $200.000.000.\n"
+            "CUARTA: ENTREGA: Al firmar escritura."
+        )
+        bloques = segmentar_contrato(texto)
+        self.assertEqual(list(bloques.keys()), ["COMPARECENCIA", "PRIMERA", "TERCERA", "CUARTA"])
+        self.assertIn("1. Primer pago", bloques["TERCERA"]["texto"])
+        self.assertIn("2. Segundo pago", bloques["TERCERA"]["texto"])
+
+    def test_r20_apostrofe_colombiano_de_millones(self):
+        self.assertEqual(a_decimal("$600'000.000"), Decimal("600000000"))
+        self.assertEqual(a_decimal("$612’500.000,50"), Decimal("612500000.50"))
+        self.assertEqual(a_decimal("$12'500.000"), Decimal("12500000"))
 
 
 if __name__ == "__main__":

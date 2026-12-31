@@ -43,7 +43,10 @@ def a_decimal(valor: Any, *, moneda: bool = True) -> Decimal:
         texto = str(valor).strip()
         if moneda:
             texto = re.sub(r"(?i)^([+-]?)\s*(?:COP\s*)?\$?\s*|\s*COP$", r"\1", texto)
-            if re.fullmatch(r"[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?", texto):
+            # Admitir apóstrofe de millones habitual en minutas colombianas ($600'000.000 o $600’000.000)
+            if re.fullmatch(r"[+-]?[1-9]\d{0,2}(?:['’]\d{3})+(?:\.\d{3})*(?:,\d{1,2})?", texto):
+                texto = re.sub(r"['’.]", "", texto)
+            elif re.fullmatch(r"[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?", texto):
                 texto = texto.replace(".", "")
             elif re.fullmatch(r"[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d{1,2})?", texto):
                 texto = texto.replace(",", "")
